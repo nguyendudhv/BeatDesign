@@ -46,9 +46,9 @@ for (const locale of ['en', 'zh', 'ja'] as const) {
       await page.goto(`${prefix}/studio/${id}`);
       await expect(page.locator('textarea').first()).toBeVisible();
       await page.getByRole('button', { name: t('AppShell.studio.messages.modelPickerLabel'), exact: true }).click();
-      await expect(page.getByRole('option', { name: 'Qwen Image 2.1', exact: true })).toBeVisible();
+      await expect(page.getByRole('option', { name: 'Seedream 5.5', exact: true })).toBeVisible();
       await checkSurface(page, info, locale, 'studio-models');
-      await page.getByRole('option', { name: 'Qwen Image 2.1', exact: true }).click();
+      await page.getByRole('option', { name: 'Seedream 5.5', exact: true }).click();
       await page.locator('textarea').first().fill('A geometric orange cube');
       await page.getByRole('button', { name: t('AppShell.studio.canvas.composer.generate'), exact: true }).last().click();
       await expect(page.getByText(t('AppShell.studio.messages.providerKeyRequired'), { exact: true })).toBeVisible();

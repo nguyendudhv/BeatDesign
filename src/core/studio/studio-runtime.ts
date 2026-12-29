@@ -3,14 +3,12 @@ import {
   type WorkspaceModelOption,
 } from '@/core/effects/workspace-models';
 
-export type StudioMedia = 'image' | 'video' | 'analysis';
+export type StudioMedia = 'image' | 'video';
 
+/** Studio cannot attach a video, so models that need one are only on Canvas. */
 export const getStudioModels = (media: StudioMedia) =>
-  media === 'analysis'
-    ? []
-    :
   getWorkspaceModelsByType(media === 'image' ? 'ai-image' : 'ai-video').filter(
-    (model) => model.available !== false
+    (model) => model.available !== false && !model.requiresVideoInput
   );
 
 export function buildStudioEffectInput({

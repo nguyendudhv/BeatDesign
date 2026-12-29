@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { resolveOutputMedia } from './output-media';
-import { isOfficialBeatApiMediaUrl } from './beatapi-media-url';
+import { fetchTrustedMedia } from './provider-media-url';
 import { getGenerationById } from './record-generation';
 import {
   LOCAL_PROJECT_ASSET_BUCKET,
@@ -13,15 +13,32 @@ import {
   recordUserAsset,
   type AssetType,
 } from '@/core/workspace-lib/assets/user-assets';
-import { readResponseBodyWithLimit } from '@/lib/response-body-limit';
+import {
+  readResponseBodyWithLimit,
+  ResponseBodyTooLargeError,
+} from '@/lib/response-body-limit';
 
 export const OUTPUT_STORAGE_SYNC_RETRY_ERROR = '';
 export const didOutputStorageSyncFail = (_output?: unknown) => false;
 export const shouldRetryOutputStorageSync = (_input?: unknown) => false;
 
-export const MAX_LOCAL_IMAGE_ASSET_BYTES = 25 * 1024 * 1024;
+/** A paid 4K PNG can pass 25 MB; the limit matches the reference upload limit. */
+export const MAX_LOCAL_IMAGE_ASSET_BYTES = 50 * 1024 * 1024;
 export const MAX_LOCAL_VIDEO_ASSET_BYTES = 100 * 1024 * 1024;
 export const LOCAL_MEDIA_DOWNLOAD_TIMEOUT_MS = 180_000;
+
+/**
+ * The provider finished the job, but its file can never be saved here. Retrying
+ * is pointless, so the caller must end the generation and show this message.
+ */
+export class OutputNotSavableError extends Error {
+  constructor({ type, maxBytes, url }: { type: AssetType; maxBytes: number; url: string }) {
+    super(
+      `The generated ${type} is larger than the ${maxBytes / (1024 * 1024)} MB this workspace can save. Download it before the provider deletes it: ${url}`
+    );
+    this.name = 'OutputNotSavableError';
+  }
+}
 
 const isLocalProjectAssetUrl = (url: string) =>
   url.startsWith('/api/app/projects/') && url.includes('/assets/');
@@ -137,11 +154,8 @@ export async function persistEffectOutputIfNeeded({
   const localUrlByProviderUrl = new Map<string, string>();
 
   for (const { url, type, role } of providerEntries) {
-    if (!isOfficialBeatApiMediaUrl(url)) {
-      throw new Error('Generated media URL is not an approved BeatAPI asset');
-    }
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(LOCAL_MEDIA_DOWNLOAD_TIMEOUT_MS),
+    const response = await fetchTrustedMedia(url, {
+      timeoutMs: LOCAL_MEDIA_DOWNLOAD_TIMEOUT_MS,
     });
     if (!response.ok) {
       throw new Error(`Failed to save generated media locally (${response.status})`);
@@ -151,11 +165,11 @@ export async function persistEffectOutputIfNeeded({
       type === 'video'
         ? MAX_LOCAL_VIDEO_ASSET_BYTES
         : MAX_LOCAL_IMAGE_ASSET_BYTES;
-    const declaredLength = Number(response.headers.get('content-length'));
-    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-      throw new Error('Generated media is too large to save locally');
-    }
-    const bytes = await readResponseBodyWithLimit(response, maxBytes);
+    const bytes = await readResponseBodyWithLimit(response, maxBytes).catch((cause) => {
+      throw cause instanceof ResponseBodyTooLargeError
+        ? new OutputNotSavableError({ type, maxBytes, url })
+        : cause;
+    });
     const fallbackMimeType = type === 'video' ? 'video/mp4' : 'image/png';
     const responseMimeType =
       response.headers.get('content-type')?.split(';')[0]?.trim() || '';

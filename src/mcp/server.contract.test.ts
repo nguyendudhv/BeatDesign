@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { getGenerationModelDescriptor } from '@/core/generation-providers';
+
 import { BEATDESIGN_MCP_TOOL_NAMES } from './tools';
 import {
   buildCanvasGenerationStatusOperations,
@@ -280,4 +282,69 @@ test('MCP advertises concrete Canvas and Editor operation schemas', () => {
   assert.match(source, /z\.array\(canvasOperationSchema\)/);
   assert.match(source, /z\.array\(editorOperationSchema\)/);
   assert.doesNotMatch(source, /operations:\s*z\.array\(z\.unknown\(\)\)/);
+});
+
+const planReviewedCard = ({
+  card,
+  modelId,
+  parameters = {},
+}: {
+  card: Partial<typeof reviewedGenerationCard> & { sound?: boolean };
+  modelId: string;
+  parameters?: Record<string, unknown>;
+}) => {
+  const descriptor = getGenerationModelDescriptor('kling-3');
+  assert.ok(descriptor);
+  return prepareCanvasGenerationSubmission({
+    cards: [{ ...reviewedGenerationCard, ...card }],
+    sourceCardId: reviewedGenerationCard.id,
+    submitted: {
+      mode: 'video',
+      modelId,
+      prompt: reviewedGenerationCard.prompt,
+      references: [],
+      parameters,
+    },
+    descriptor,
+    outputCardId: 'output:test',
+    generationRunId: 'run:test',
+    capturedAt: '2026-09-06T00:00:00.000Z',
+  });
+};
+
+test('Canvas generation planning matches a Genway key with the workspace model id', () => {
+  for (const [cardModelId, submittedModelId] of [
+    ['kling-3', 'kling-3.0'],
+    ['kling-3.0', 'kling-3'],
+  ]) {
+    const plan = planReviewedCard({
+      card: { modelId: cardModelId },
+      modelId: submittedModelId,
+    });
+    assert.equal(plan.request.modelId, 'kling-3');
+  }
+});
+
+test('Canvas generation planning submits the reviewed sound choice', () => {
+  const plan = planReviewedCard({
+    card: { modelId: 'kling-3', sound: true },
+    modelId: 'kling-3',
+  });
+  assert.equal(plan.request.parameters.wmSound, true);
+  assert.equal(plan.outputCard.generationSnapshot.sound, true);
+
+  assert.equal(
+    planReviewedCard({ card: { modelId: 'kling-3' }, modelId: 'kling-3' })
+      .request.parameters.wmSound,
+    false
+  );
+  assert.throws(
+    () =>
+      planReviewedCard({
+        card: { modelId: 'kling-3', sound: false },
+        modelId: 'kling-3',
+        parameters: { wmSound: true },
+      }),
+    /wmSound does not match/
+  );
 });

@@ -11,10 +11,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
-  DEFAULT_BEATAPI_BASE_URL,
+  DEFAULT_GENWAY_BASE_URL,
   getBeatCanvasProviderPublicConfig,
 } from '@/core/beatcanvas/providers/provider-config';
 import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
+import { GenerationModulesForm } from '@/components/app/generation-modules-form';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { maskApiKeyPreview } from '@/lib/mask-api-key';
 
@@ -48,14 +49,14 @@ const saveButtonClassName =
 
 const configuredKeyMask = '••••••••••••••••••••••••';
 
-type BeatApiConfigState = {
+type ProviderConfigState = {
   baseUrl: string;
   apiKeyConfigured: boolean;
   apiKeyPreview: string;
 };
 
 type StorageConfigState = {
-  mode: 'beatapi' | 's3';
+  mode: 'genway' | 's3';
   managedEligible: boolean;
   custom: {
     region: string;
@@ -77,9 +78,9 @@ function ApiConfigForm({
 }: {
   providerLabel: string;
   isDefault: boolean;
-  state: BeatApiConfigState | null;
+  state: ProviderConfigState | null;
   loaded: boolean;
-  onSaved: (state: BeatApiConfigState) => void;
+  onSaved: (state: ProviderConfigState) => void;
 }) {
   const t = useTranslations('AppShell.header.apiConfig');
   const [apiKey, setApiKey] = useState('');
@@ -93,14 +94,14 @@ function ApiConfigForm({
     setSaving(true);
     try {
       const result = await apiPost<{ apiKeyPreview?: string }>(
-        '/api/config/beatapi',
+        '/api/config/genway',
         { apiKey: nextKey }
       );
       toast.success(t('saved'));
       setApiKey('');
       setEditing(false);
       onSaved({
-        baseUrl: DEFAULT_BEATAPI_BASE_URL,
+        baseUrl: DEFAULT_GENWAY_BASE_URL,
         apiKeyConfigured: true,
         apiKeyPreview: result?.apiKeyPreview || maskApiKeyPreview(nextKey),
       });
@@ -124,7 +125,7 @@ function ApiConfigForm({
 
       <div>
         <label
-          htmlFor="beatapi-key"
+          htmlFor="genway-key"
           className="mb-2 block text-[12px] font-medium text-white/45"
         >
           {t('keyLabel')}
@@ -136,7 +137,7 @@ function ApiConfigForm({
           />
         ) : (
           <input
-            id="beatapi-key"
+            id="genway-key"
             type={configured && !editing ? 'text' : 'password'}
             value={configured && !editing ? configuredKeyMask : apiKey}
             onFocus={() => {
@@ -169,7 +170,7 @@ function ApiConfigForm({
       </button>
 
       <a
-        href="https://beatapi.io/dashboard/apikeys"
+        href="https://console.genway.io/api"
         target="_blank"
         rel="noreferrer"
         className="inline-flex text-[12px] font-semibold text-[#ff8b4d] transition hover:text-[#ffa26b]"
@@ -183,7 +184,7 @@ function ApiConfigForm({
 function StorageConfigForm({ onSaved }: { onSaved: () => void }) {
   const t = useTranslations('AppShell.header.apiConfig.storage');
   const [state, setState] = useState<StorageConfigState | null>(null);
-  const [mode, setMode] = useState<'beatapi' | 's3'>('beatapi');
+  const [mode, setMode] = useState<'genway' | 's3'>('genway');
   const [region, setRegion] = useState('auto');
   const [endpoint, setEndpoint] = useState('');
   const [bucketName, setBucketName] = useState('');
@@ -269,16 +270,16 @@ function StorageConfigForm({ onSaved }: { onSaved: () => void }) {
           type="button"
           disabled={!state?.managedEligible}
           onClick={() => {
-            if (state?.managedEligible) setMode('beatapi');
+            if (state?.managedEligible) setMode('genway');
           }}
           className={`inline-flex h-10 items-center justify-center gap-2 rounded-[10px] text-[13px] font-semibold transition ${
-            mode === 'beatapi'
+            mode === 'genway'
               ? 'bg-white/[0.08] text-white'
               : 'text-white/40 hover:text-white/70'
           } disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:text-white/40`}
         >
           <Cloud
-            className={`size-3.5 ${mode === 'beatapi' ? 'text-[#ff8b4d]' : ''}`}
+            className={`size-3.5 ${mode === 'genway' ? 'text-[#ff8b4d]' : ''}`}
           />
           {t('managedTitle')}
         </button>
@@ -298,7 +299,7 @@ function StorageConfigForm({ onSaved }: { onSaved: () => void }) {
         </button>
       </div>
 
-      {mode === 'beatapi' ? (
+      {mode === 'genway' ? (
         <p className="text-[12px] leading-5 text-white/40">{t('managedHint')}</p>
       ) : (
         <div className="space-y-3">
@@ -392,9 +393,11 @@ export function WorkspaceApiConfigDialog({
   const t = useTranslations('AppShell.header.apiConfig');
   const provider = getBeatCanvasProviderPublicConfig(providerId);
   const [saveSignal, setSaveSignal] = useState(0);
-  const [section, setSection] = useState<'provider' | 'storage'>('provider');
+  const [section, setSection] = useState<'provider' | 'models' | 'storage'>(
+    'provider'
+  );
   const [providerState, setProviderState] =
-    useState<BeatApiConfigState | null>(null);
+    useState<ProviderConfigState | null>(null);
   const [providerStateLoaded, setProviderStateLoaded] = useState(false);
   const providerConfigured = Boolean(
     providerState?.apiKeyConfigured && providerState.apiKeyPreview
@@ -402,7 +405,7 @@ export function WorkspaceApiConfigDialog({
 
   useEffect(() => {
     let cancelled = false;
-    void apiGet<BeatApiConfigState>('/api/config/beatapi')
+    void apiGet<ProviderConfigState>('/api/config/genway')
       .then((config) => {
         if (!cancelled) setProviderState(config);
       })
@@ -452,14 +455,18 @@ export function WorkspaceApiConfigDialog({
                 {t('title')}
               </DialogTitle>
               <DialogDescription className="text-[12px] leading-5 text-white/45">
-                {section === 'provider' ? t('description') : t('storage.intro')}
+                {section === 'provider'
+                  ? t('description')
+                  : section === 'models'
+                    ? t('modules.hint')
+                    : t('storage.intro')}
               </DialogDescription>
             </DialogHeader>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 border-b border-white/[0.08] bg-black/10 p-1">
-          {(['provider', 'storage'] as const).map((item) => (
+        <div className="grid grid-cols-3 border-b border-white/[0.08] bg-black/10 p-1">
+          {(['provider', 'models', 'storage'] as const).map((item) => (
             <button
               key={item}
               type="button"
@@ -470,12 +477,18 @@ export function WorkspaceApiConfigDialog({
                   : 'text-white/40 hover:text-white/70'
               }`}
             >
-              {item === 'provider' ? t('providerTab') : t('storageTab')}
+              {item === 'provider'
+                ? t('providerTab')
+                : item === 'models'
+                  ? t('modelsTab')
+                  : t('storageTab')}
             </button>
           ))}
         </div>
 
-        {section === 'provider' ? (
+        {section === 'models' ? (
+          <GenerationModulesForm />
+        ) : section === 'provider' ? (
           <ApiConfigForm
             key={`provider-${saveSignal}`}
             providerLabel={provider.label}

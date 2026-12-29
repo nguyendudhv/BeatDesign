@@ -2,24 +2,19 @@ import {
   type EffectClientStatus,
   type EffectMetadata,
   generateEffect as defaultGenerateEffect,
-  getEffectStatus as defaultGetEffectStatus,
   precheckEffect as defaultPrecheckEffect,
   resolveWmTaskId,
 } from '@/core/effects/client-api';
-import { getWorkspaceEffectReferenceInputDefaults, getWorkspaceEffectRegistryEntry } from '@/core/effects/effect-registry';
-import { getGenerationModelBinding } from '@/core/generation-providers/registry';
+import { getWorkspaceEffectReferenceInputDefaults } from '@/core/effects/effect-registry';
+import { readGenerationProgress } from '@/core/effects/generation-progress';
+import { localizeModelError } from '@/core/effects/localize-model-error';
 import { resolveOutputMedia } from '@/core/effects/output-media';
+import { waitForGenerationResult } from '@/core/effects/wait-for-generation';
 import { buildDraftModelParameters } from '@/core/effects/model-parameters';
 import {
   getGenerationPromptConstraints,
-  getGenerationPromptMaxChars,
   validateGenerationPrompt,
 } from '@/core/effects/validation';
-import {
-  resolveVideoAnalysisText,
-  VIDEO_ANALYSIS_DEFAULT_OUTPUT_TOKENS,
-  VIDEO_ANALYSIS_MODEL_ID,
-} from '@/core/effects/video-analysis';
 import {
   findWorkspaceModelOption,
   type WorkspaceModelOption,
@@ -99,16 +94,11 @@ const formatGenerationFailure = ({
     error instanceof GenerationFailure ? error.stage : fallbackStage;
   const message =
     error instanceof Error
-      ? error.message
+      ? localizeModelError(error.message, translate)
       : translate('messages.generationFailed');
 
   return `${getGenerationFailureStageLabel(stage, translate)}：${message}`;
 };
-
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -173,28 +163,18 @@ export const toWorkflowReferenceCard = (
   };
 };
 
+/**
+ * Returns null for a model id that is no longer offered, so a saved generation
+ * card is never switched to another model without the user choosing it.
+ * The first available model is only used when no id is given.
+ */
 export const getSelectableModel = (
   models: WorkspaceModelOption[],
   modelId: string | null | undefined
-) => {
-  const found = findWorkspaceModelOption(models, modelId);
-  if (found) return found;
-  // Never silently replace a retired model on an existing generation card.
-  const canonicalId = modelId && (getWorkspaceEffectRegistryEntry(modelId)?.id ?? modelId);
-  if (canonicalId && getGenerationModelBinding({ modelId: canonicalId })?.retired) return null;
-  return models.find((model) => model.available !== false) ?? null;
-};
-
-const getVideoAnalysisModel = (
-  depth: CanvasDraftCard['analysisDepth'] = 'standard'
-): WorkspaceModelOption => ({
-  id: VIDEO_ANALYSIS_MODEL_ID,
-  name: depth === 'deep' ? 'Video Analysis Pro' : 'Video Analysis Standard',
-  uploadPath: 'effects/video-analysis',
-  imageBucketName: 'video',
-  supportsSourceVideo: true,
-  maxSourceVideos: 1,
-});
+) =>
+  modelId
+    ? findWorkspaceModelOption(models, modelId)
+    : (models.find((model) => model.available !== false) ?? null);
 
 type BuildGenerationEffectInputParams = {
   draftCard: CanvasDraftCard;
@@ -221,62 +201,26 @@ export const buildGenerationEffectInput = async ({
   notify,
   loadVideoDurationSecondsImpl = loadVideoDurationSeconds,
 }: BuildGenerationEffectInputParams) => {
+  if (isCanvasAnalysisCard(draftCard)) {
+    throw new Error(translate('messages.analysisUnavailable'));
+  }
+
   const { resolvedPrompt } = resolveCanvasTextReferences({
     cards: canvasCards,
     referenceCardIds: draftCard.referenceCardIds,
     prompt: draftCard.prompt,
   });
-  if (isCanvasAnalysisCard(draftCard)) {
-    const promptValidation = validateGenerationPrompt(resolvedPrompt, {
-      required: true,
-      maxChars: getGenerationPromptMaxChars({
-        modelId: VIDEO_ANALYSIS_MODEL_ID,
-      }),
-    });
-    if (!promptValidation.ok) {
-      throw new Error(
-        promptValidation.code === 'PROMPT_TOO_LONG'
-          ? translate('messages.promptTooLong', {
-              maxChars: promptValidation.maxChars,
-            })
-          : translate('messages.promptRequired')
-      );
-    }
-
-    const videoReferences = draftCard.referenceCardIds
-      .map((cardId) => canvasCards[cardId])
-      .filter(
-        (card): card is CanvasCard =>
-          Boolean(card?.url) && card.type === 'video'
-      );
-    if (videoReferences.length !== 1) {
-      throw new Error(translate('messages.analysisVideoRequired'));
-    }
-
-    const videoReference = videoReferences[0];
-    const videoUrl = videoReference
-      ? (referenceUrlOverrides[videoReference.id] ?? videoReference.url)
-      : null;
-    const input: Record<string, unknown> = {
-      prompt: promptValidation.trimmedPrompt,
-      analysis_depth: draftCard.analysisDepth ?? 'standard',
-      max_output_tokens: VIDEO_ANALYSIS_DEFAULT_OUTPUT_TOKENS,
-    };
-    if (videoUrl && !isLocalWorkspaceMediaUrl(videoUrl)) {
-      input.video_url = videoUrl;
-    }
-
-    return {
-      modelId: VIDEO_ANALYSIS_MODEL_ID,
-      input,
-      model: getVideoAnalysisModel(draftCard.analysisDepth),
-    };
-  }
 
   const models = draftCard.type === 'image' ? imageModels : videoModels;
   const model = getSelectableModel(models, draftCard.modelId);
   if (!model) {
-    throw new Error(translate(draftCard.modelId && getGenerationModelBinding({ modelId: getWorkspaceEffectRegistryEntry(draftCard.modelId)?.id ?? draftCard.modelId })?.retired ? 'messages.retiredModel' : 'messages.noAvailableModel'));
+    throw new Error(
+      translate(
+        draftCard.modelId
+          ? 'messages.retiredModel'
+          : 'messages.noAvailableModel'
+      )
+    );
   }
 
   const metadata = metadataMap[model.id];
@@ -311,20 +255,35 @@ export const buildGenerationEffectInput = async ({
     throw new Error(translate('messages.imageReferencesPending'));
   }
 
-  const referenceCards = draftCard.referenceCardIds
-    .map((cardId) => canvasCards[cardId])
-    .flatMap((card) => {
-      if (!card?.url || (card.type !== 'image' && card.type !== 'video'))
-        return [];
-      const providerUrl = referenceUrlOverrides[card.id] ?? card.url;
-      if (isLocalWorkspaceMediaUrl(providerUrl)) return [];
-      return [
-        {
-          ...toWorkflowReferenceCard(card),
-          url: providerUrl,
-        },
-      ];
-    });
+  const mediaReferences = draftCard.referenceCardIds.flatMap((cardId) => {
+    const card = canvasCards[cardId];
+    return card?.url && (card.type === 'image' || card.type === 'video')
+      ? [{ ...card, url: card.url }]
+      : [];
+  });
+  const videoReference = mediaReferences.find((card) => card.type === 'video');
+  if (
+    model.requiresImageInput &&
+    model.requiresVideoInput &&
+    (mediaReferences.length !== 2 ||
+      !videoReference ||
+      !mediaReferences.some((card) => card.type === 'image'))
+  ) {
+    throw new Error(
+      translate('messages.motionControlReferences', { model: model.name })
+    );
+  }
+
+  const referenceCards = mediaReferences.flatMap((card) => {
+    const providerUrl = referenceUrlOverrides[card.id] ?? card.url;
+    if (isLocalWorkspaceMediaUrl(providerUrl)) return [];
+    return [
+      {
+        ...toWorkflowReferenceCard(card),
+        url: providerUrl,
+      },
+    ];
+  });
 
   const referencePayload = resolveReferencePayload({
     cards: referenceCards,
@@ -338,10 +297,7 @@ export const buildGenerationEffectInput = async ({
       metadata.inputSchema
     ),
   };
-  const hasVideoReference = referenceCards.some(
-    (card) => card.type === 'video'
-  );
-  const primaryReferenceType: CanvasCardMediaType | null = hasVideoReference
+  const primaryReferenceType: CanvasCardMediaType | null = videoReference
     ? 'video'
     : referencePayload.imageUrls.length > 0
       ? 'image'
@@ -366,21 +322,20 @@ export const buildGenerationEffectInput = async ({
     input.image_urls = referencePayload.imageUrls;
   }
 
-  if (referencePayload.videoUrls.length > 0) {
+  if (videoReference) {
     if (!hasInputSchemaField(metadata.inputSchema, 'video_urls')) {
       throw new Error(translate('messages.videoContinuationUnsupported'));
     }
 
-    input.video_urls = referencePayload.videoUrls;
+    if (referencePayload.videoUrls.length > 0) {
+      input.video_urls = referencePayload.videoUrls;
+    }
 
     if (
       hasInputSchemaField(metadata.inputSchema, 'sourceVideoDurationSeconds')
     ) {
       input.sourceVideoDurationSeconds = await loadVideoDurationSecondsImpl(
-        draftCard.referenceCardIds
-          .map((cardId) => canvasCards[cardId])
-          .find((card) => card?.type === 'video' && card.url)?.url ??
-          referencePayload.videoUrls[0],
+        videoReference.url,
         runtimeMessages
       );
     }
@@ -409,103 +364,61 @@ export const buildGenerationEffectInput = async ({
   };
 };
 
-type PollGenerationUntilCompleteParams = {
-  wmTaskId: string;
+export type GenerationStatusListener = (
+  status: StudioJobStatus,
+  message: string,
+  progress: number | null
+) => void;
+
+type PollGenerationUntilCompleteParams = Omit<
+  Parameters<typeof waitForGenerationResult>[0],
+  'onStatus'
+> & {
   modelId: string;
   statusLabels: Record<StudioJobStatus, string>;
   translate: TranslateFn;
-  onStatus?: (status: StudioJobStatus, message: string) => void;
-  getEffectStatusImpl?: typeof defaultGetEffectStatus;
-  sleepImpl?: (ms: number) => Promise<void>;
-  maxAttempts?: number;
-  pollIntervalMs?: number;
-  maxConsecutiveStatusFailures?: number;
+  onStatus?: GenerationStatusListener;
 };
 
+/**
+ * Raised when polling ends while the job is still running. The cards must keep
+ * their running state, so the job can be resumed when Canvas opens again.
+ */
+export class GenerationStillRunningError extends Error {
+  constructor() {
+    super('The generation is still running.');
+    this.name = 'GenerationStillRunningError';
+  }
+}
+
 export const pollGenerationUntilComplete = async ({
-  wmTaskId,
-  modelId,
   statusLabels,
   translate,
   onStatus,
-  getEffectStatusImpl = defaultGetEffectStatus,
-  sleepImpl = sleep,
-  maxAttempts = 120,
-  pollIntervalMs = 5000,
-  maxConsecutiveStatusFailures = 6,
+  ...waitOptions
 }: PollGenerationUntilCompleteParams) => {
-  let lastOutput: unknown = null;
-  let consecutiveStatusFailures = 0;
+  const result = await waitForGenerationResult({
+    ...waitOptions,
+    onStatus: (status, progress) =>
+      onStatus?.(status, getJobStatusLabel(status, statusLabels), progress),
+  });
 
-  for (let count = 0; count < maxAttempts; count += 1) {
-    if (
-      typeof document !== 'undefined' &&
-      document.visibilityState === 'hidden'
-    ) {
-      await sleepImpl(pollIntervalMs);
-      count -= 1;
-      continue;
-    }
-    let response: Awaited<ReturnType<typeof defaultGetEffectStatus>>;
-    try {
-      response = await getEffectStatusImpl({
-        wmTaskId,
-        modelId,
-        syncProvider: 1,
-      });
-    } catch (error) {
-      consecutiveStatusFailures += 1;
-      if (consecutiveStatusFailures > maxConsecutiveStatusFailures) {
-        throw new GenerationFailure(
-          'polling',
-          error instanceof Error
-            ? error.message
-            : translate('messages.statusRequestFailed')
-        );
-      }
-      await sleepImpl(pollIntervalMs);
-      continue;
-    }
-    if (!response.ok) {
-      const retryable =
-        response.status >= 500 ||
-        response.status === 408 ||
-        response.status === 429;
-      consecutiveStatusFailures += 1;
-      if (
-        retryable &&
-        consecutiveStatusFailures <= maxConsecutiveStatusFailures
-      ) {
-        await sleepImpl(pollIntervalMs);
-        continue;
-      }
-      throw new GenerationFailure(
-        'polling',
-        response.data.error || translate('messages.statusRequestFailed')
-      );
-    }
-    consecutiveStatusFailures = 0;
-
-    const nextStatus = (response.data.status ??
-      'processing') as EffectClientStatus;
-    lastOutput = response.data.output ?? lastOutput;
-    onStatus?.(nextStatus, getJobStatusLabel(nextStatus, statusLabels));
-
-    if (nextStatus === 'succeeded') {
-      return response.data.output ?? lastOutput;
-    }
-
-    if (nextStatus === 'failed') {
+  switch (result.outcome) {
+    case 'succeeded':
+      return result.output;
+    case 'stopped':
+      throw new GenerationStillRunningError();
+    case 'failed':
       throw new GenerationFailure(
         'provider',
-        response.data.error || translate('messages.generationFailed')
+        result.error || translate('messages.generationFailed')
       );
-    }
-
-    await sleepImpl(pollIntervalMs);
+    case 'unreadable':
+      throw new GenerationFailure(
+        'polling',
+        result.error || translate('messages.statusRequestFailed')
+      );
   }
-
-  throw new GenerationFailure('polling', translate('messages.taskTimeout'));
 };
 
 type BuildGenerationEffectInputResult = Awaited<
@@ -552,8 +465,10 @@ type RunDraftGenerationParams = {
   pollEffectUntilCompleteImpl: (params: {
     wmTaskId: string;
     modelId: string;
-    onStatus?: (status: StudioJobStatus, message: string) => void;
+    onStatus?: GenerationStatusListener;
   }) => Promise<unknown>;
+  /** Receives what the provider reports; the cards themselves never store it. */
+  onProgress?: (progress: number | null) => void;
 };
 
 export const runDraftGeneration = async ({
@@ -576,6 +491,7 @@ export const runDraftGeneration = async ({
   precheckEffectImpl = defaultPrecheckEffect,
   generateEffectImpl = defaultGenerateEffect,
   pollEffectUntilCompleteImpl,
+  onProgress,
 }: RunDraftGenerationParams) => {
   let currentCard = getCurrentCard(draftId);
   if (
@@ -629,12 +545,8 @@ export const runDraftGeneration = async ({
             projectId,
             sourceSurface: 'canvas',
             sourceCardId: submittedCard.id,
-            mode: isCanvasAnalysisCard(submittedCard)
-              ? 'analysis'
-              : submittedCard.type,
-            modelId: isCanvasAnalysisCard(submittedCard)
-              ? VIDEO_ANALYSIS_MODEL_ID
-              : model.id,
+            mode: submittedCard.type,
+            modelId: model.id,
             prompt: submittedCard.prompt,
             textReferences: resolveCanvasTextReferences({
               cards: Object.fromEntries(
@@ -727,6 +639,7 @@ export const runDraftGeneration = async ({
       status: initialStatus === 'succeeded' ? 'processing' : initialStatus,
     });
     setStatusMessage(getStatusLabel(initialStatus));
+    onProgress?.(readGenerationProgress(output));
 
     if (initialStatus === 'failed') {
       throw new GenerationFailure(
@@ -756,7 +669,8 @@ export const runDraftGeneration = async ({
         output = await pollEffectUntilCompleteImpl({
           wmTaskId,
           modelId,
-          onStatus: (status, message) => {
+          onStatus: (status, message, progress) => {
+            onProgress?.(progress);
             updateDraftCard(draftId, {
               status,
             });
@@ -769,7 +683,10 @@ export const runDraftGeneration = async ({
           },
         });
       } catch (error) {
-        if (error instanceof GenerationFailure) {
+        if (
+          error instanceof GenerationFailure ||
+          error instanceof GenerationStillRunningError
+        ) {
           throw error;
         }
 
@@ -782,17 +699,11 @@ export const runDraftGeneration = async ({
       }
     }
 
-    const isAnalysis = isCanvasAnalysisCard(currentCard);
-    const resultText = isAnalysis ? resolveVideoAnalysisText(output) : null;
-    const resolvedMedia = isAnalysis ? null : resolveOutputMedia(output);
-    if (isAnalysis ? !resultText : !resolvedMedia?.resultUrl) {
+    const { resultUrl } = resolveOutputMedia(output);
+    if (!resultUrl) {
       throw new GenerationFailure(
         'output',
-        translate(
-          isAnalysis
-            ? 'messages.analysisCompletedWithoutText'
-            : 'messages.generationFailed'
-        )
+        translate('messages.generationFailed')
       );
     }
 
@@ -807,8 +718,7 @@ export const runDraftGeneration = async ({
     const completedShapeId = completeGenerationOutput({
       outputCardId,
       draftCard: latestDraftCard,
-      url: resolvedMedia?.resultUrl ?? null,
-      resultText,
+      url: resultUrl,
       name: outputName,
       sourceGenerationId: wmTaskId ?? null,
       suppressFocus: suppressResultFocus,
@@ -829,6 +739,7 @@ export const runDraftGeneration = async ({
     notifySuccess(translate('messages.generationSuccess'));
     return true;
   } catch (error) {
+    if (error instanceof GenerationStillRunningError) return false;
     const message = formatGenerationFailure({
       error,
       fallbackStage: 'request',

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
+import { useGenerationModules } from '@/components/app/use-generation-modules';
 import { localizeModelError } from '@/core/effects/localize-model-error';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -13,11 +14,6 @@ import {
   getGenerationPromptConstraints,
   getGenerationPromptMaxChars,
 } from '@/core/effects/validation';
-import {
-  resolveVideoAnalysisText,
-  VIDEO_ANALYSIS_MODEL_ID,
-  type VideoAnalysisDepth,
-} from '@/core/effects/video-analysis';
 import {
   findWorkspaceModelOption,
   getDefaultSelectableWorkspaceModel,
@@ -34,7 +30,6 @@ import {
 import {
   fetchProjectGenerations,
 } from '@/core/workspace-lib/app/workspace-client-api';
-import { uploadLocalProjectAsset } from '@/core/workspace-lib/app/local-project-asset-client';
 import { parseLocalProjectAssetUrl } from '@/core/projects/local-project-asset-url';
 import { GENERATION_REQUEST_VERSION } from '@/core/commands/generation-contract';
 import { precheckEffect, generateEffect } from '@/core/effects/client-api';
@@ -97,36 +92,59 @@ export function BeatStudioWorkspace({
   const queryClient = useQueryClient();
   const studioT = useTranslations('AppShell.studio');
   const initialMedia: StudioMedia =
-    initialTarget === 'analysis'
-      ? 'analysis'
-      : initialTarget === 'video'
-        ? 'video'
-        : 'image';
-  const imageModels = useMemo(() => getStudioModels('image'), []);
-  const videoModels = useMemo(() => getStudioModels('video'), []);
+    initialTarget === 'video' ? 'video' : 'image';
+  const enabledModules = useGenerationModules();
+  const { imageModels, videoModels } = useMemo(() => {
+    const isOn = (model: { id: string }) =>
+      !enabledModules.disabledModels.includes(model.id);
+    return {
+      imageModels: getStudioModels('image').filter(isOn),
+      videoModels: getStudioModels('video').filter(isOn),
+    };
+  }, [enabledModules]);
   const [draft, setDraft] = useState(() => {
-    const draftMedia = initialMedia === 'video' ? 'video' : 'image';
-    const models = draftMedia === 'video' ? videoModels : imageModels;
+    const models = initialMedia === 'video' ? videoModels : imageModels;
     const model =
       findWorkspaceModelOption(models, initialModelId) ??
       getDefaultSelectableWorkspaceModel(
-        draftMedia === 'video' ? 'ai-video' : 'ai-image'
+        initialMedia === 'video' ? 'ai-video' : 'ai-image'
       );
     return createStudioDraftCard({
-      type: draftMedia,
+      type: initialMedia,
       model,
       prompt: initialPrompt || '',
     });
   });
   const [media, setMedia] = useState<StudioMedia>(initialMedia);
-  const [analysisDepth, setAnalysisDepth] =
-    useState<VideoAnalysisDepth>('standard');
-  const [analysisFile, setAnalysisFile] = useState<File | null>(null);
   const [referenceUrls, setReferenceUrls] = useState<string[]>([]);
   const [error, setError] = useState('');
   const models = draft.type === 'video' ? videoModels : imageModels;
   const selectedModel =
     findWorkspaceModelOption(models, draft.modelId) ?? models[0] ?? null;
+
+  const changeMedia = useCallback(
+    (nextMedia: StudioMedia) => {
+      setMedia(nextMedia);
+      setReferenceUrls([]);
+      const nextModels = nextMedia === 'video' ? videoModels : imageModels;
+      const nextModel = nextModels[0] ?? null;
+      if (nextModel) {
+        setDraft((current) =>
+          applyStudioDraftModel({
+            draft: { ...current, type: nextMedia },
+            model: nextModel,
+          })
+        );
+      }
+    },
+    [imageModels, videoModels]
+  );
+
+  // Studio opens on a module that is on, when there is one.
+  useEffect(() => {
+    const other = media === 'image' ? 'video' : 'image';
+    if (!enabledModules[media] && enabledModules[other]) changeMedia(other);
+  }, [changeMedia, enabledModules, media]);
 
   const generationsQuery = useQuery({
     queryKey: projectGenerationsKeys.list(projectId),
@@ -138,9 +156,7 @@ export function BeatStudioWorkspace({
         ? 2500
         : false,
   });
-  const feedItems = (generationsQuery.data?.items ?? []).filter(
-    (item) => item.status !== 'failed'
-  );
+  const feedItems = generationsQuery.data?.items ?? [];
 
   useEffect(() => {
     if (!selectedModel || selectedModel.id === draft.modelId) return;
@@ -151,31 +167,26 @@ export function BeatStudioWorkspace({
 
   const generation = useMutation({
     mutationFn: async () => {
-      const isAnalysis = media === 'analysis';
-      if (!isAnalysis && !selectedModel) {
+      if (!selectedModel) {
         throw new Error(studioT('messages.noAvailableModel'));
       }
       const promptConstraints = getGenerationPromptConstraints({
-        modelId: isAnalysis ? VIDEO_ANALYSIS_MODEL_ID : selectedModel?.id,
+        modelId: selectedModel.id,
       });
       if (promptConstraints.required && !draft.prompt.trim()) {
         throw new Error(studioT('messages.promptRequired'));
       }
-      if (selectedModel?.requiresImageInput && referenceUrls.length === 0) {
+      if (selectedModel.requiresImageInput && referenceUrls.length === 0) {
         throw new Error(studioT('messages.modelRequiresImage', { model: selectedModel.name }));
       }
-      if (isAnalysis && !analysisFile) {
-        throw new Error(studioT('messages.analysisVideoRequired'));
-      }
-      const initialInput = isAnalysis
-        ? {
-            prompt: draft.prompt.trim(),
-            analysis_depth: analysisDepth,
-          }
-        : {
-            prompt: draft.prompt.trim(),
-            ...buildDraftModelParameters(draft, (await getEffectsMetadata([selectedModel!.id])).data.effects?.[selectedModel!.id]?.inputSchema),
-          };
+      const metadata = await getEffectsMetadata([selectedModel.id]);
+      const initialInput = {
+        prompt: draft.prompt.trim(),
+        ...buildDraftModelParameters(
+          draft,
+          metadata.data.effects?.[selectedModel.id]?.inputSchema
+        ),
+      };
       const assets = referenceUrls.length ? await fetchRecentAssets(projectId) : null;
       const references = referenceUrls.map((url) => {
         const local = parseLocalProjectAssetUrl(url);
@@ -186,15 +197,11 @@ export function BeatStudioWorkspace({
         if (!assetId) throw new Error(studioT('messages.projectReferenceRequired'));
         return { assetId, role: 'reference' as const };
       });
-      if (isAnalysis) {
-        const asset = await uploadLocalProjectAsset({ projectId, file: analysisFile! });
-        references.push({ assetId: asset.id, role: 'reference' });
-      }
       const request = {
         version: GENERATION_REQUEST_VERSION,
         projectId,
-        mode: isAnalysis ? 'analysis' : draft.type,
-        modelId: isAnalysis ? VIDEO_ANALYSIS_MODEL_ID : selectedModel!.id,
+        mode: draft.type,
+        modelId: selectedModel.id,
         prompt: draft.prompt,
         references,
         parameters: initialInput,
@@ -218,11 +225,7 @@ export function BeatStudioWorkspace({
           translate: studioT,
         });
       }
-      if (isAnalysis) {
-        if (!resolveVideoAnalysisText(output)) {
-          throw new Error(studioT('messages.analysisCompletedWithoutText'));
-        }
-      } else if (!resolveOutputMedia(output).resultUrl) {
+      if (!resolveOutputMedia(output).resultUrl) {
         throw new Error(studioT('messages.generationMissingOutput'));
       }
     },
@@ -268,17 +271,14 @@ export function BeatStudioWorkspace({
       <StudioComposer
         draft={draft}
         media={media}
+        enabledModules={enabledModules}
         imageModels={imageModels}
         videoModels={videoModels}
         isBusy={generation.isPending}
-        promptCharacterLimit={
-          media === 'analysis'
-            ? getGenerationPromptMaxChars({ modelId: VIDEO_ANALYSIS_MODEL_ID })
-            : getGenerationPromptMaxChars({ modelId: selectedModel?.id })
-        }
-        takeCount={feedItems.length}
-        analysisDepth={analysisDepth}
-        analysisFileName={analysisFile?.name ?? null}
+        promptCharacterLimit={getGenerationPromptMaxChars({
+          modelId: selectedModel?.id,
+        })}
+        takeCount={feedItems.filter((item) => item.status !== 'failed').length}
         onDraftChange={(next) => {
           if (next.type !== draft.type || next.modelId !== draft.modelId) {
             const nextModels =
@@ -292,6 +292,7 @@ export function BeatStudioWorkspace({
                 applyStudioDraftModel({
                   draft: { ...next, type: next.type as CanvasCardMediaType },
                   model: nextModel,
+                  imageReferenceCount: referenceUrls.length,
                 })
               );
               return;
@@ -299,36 +300,7 @@ export function BeatStudioWorkspace({
           }
           setDraft(next);
         }}
-        onMediaChange={(nextMedia) => {
-          setMedia(nextMedia);
-          setReferenceUrls([]);
-          if (nextMedia === 'analysis') return;
-          const nextType = nextMedia === 'video' ? 'video' : 'image';
-          const nextModels = nextType === 'video' ? videoModels : imageModels;
-          const nextModel = nextModels[0] ?? null;
-          if (nextModel) {
-            setDraft((current) =>
-              applyStudioDraftModel({
-                draft: { ...current, type: nextType },
-                model: nextModel,
-              })
-            );
-          }
-        }}
-        onAnalysisDepthChange={setAnalysisDepth}
-        onAnalysisFileSelect={(file) => {
-          const supported =
-            file.type === 'video/mp4' ||
-            file.type === 'video/quicktime' ||
-            /\.(mp4|mov)$/i.test(file.name);
-          if (!supported) {
-            setError('Video analysis supports MP4 and MOV files only.');
-            return;
-          }
-          setError('');
-          setAnalysisFile(file);
-        }}
-        onClearAnalysisFile={() => setAnalysisFile(null)}
+        onMediaChange={changeMedia}
         referenceUrls={referenceUrls}
         onRemoveReference={(url) =>
           setReferenceUrls((current) =>

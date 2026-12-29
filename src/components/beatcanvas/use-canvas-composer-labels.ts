@@ -14,12 +14,8 @@ export function useCanvasComposerLabels(): CanvasLabels {
       imageModeLabel: studioT('canvas.composer.imageMode'),
       videoModeLabel: studioT('canvas.composer.videoMode'),
       analysisModeLabel: studioT('analysis.modeLabel'),
-      analysisModelLabel: studioT('analysis.modelLabel'),
-      analysisStandardModelLabel: studioT('analysis.standardModel'),
-      analysisProModelLabel: studioT('analysis.proModel'),
       analysisPromptPlaceholder: studioT('analysis.promptPlaceholder'),
       analyzeLabel: studioT('analysis.analyze'),
-      analyzingLabel: studioT('analysis.analyzing'),
       createGenerationCardLabel: studioT('canvas.connector.createGeneration'),
       createImageGenerationCardLabel: studioT(
         'canvas.connector.createImageGeneration'
@@ -59,6 +55,7 @@ export function useCanvasComposerLabels(): CanvasLabels {
         'canvas.composer.characterOrientation'
       ),
       backgroundSourceLabel: studioT('canvas.composer.backgroundSource'),
+      soundLabel: studioT('canvas.composer.sound'),
       languageLabel: studioT('canvas.composer.language'),
       uploadImageLabel: studioT('actions.uploadImage'),
       uploadVideoLabel: studioT('actions.uploadVideo'),
@@ -88,6 +85,8 @@ export function useCanvasComposerLabels(): CanvasLabels {
       tokenPortraitLabel: studioT('canvas.composer.tokens.portrait'),
       tokenChineseLabel: studioT('canvas.composer.tokens.chinese'),
       tokenEnglishLabel: studioT('canvas.composer.tokens.english'),
+      tokenSoundOnLabel: studioT('canvas.composer.tokens.soundOn'),
+      tokenSoundOffLabel: studioT('canvas.composer.tokens.soundOff'),
       tokenImageOrientationLabel: studioT(
         'canvas.composer.tokens.imageOrientation'
       ),

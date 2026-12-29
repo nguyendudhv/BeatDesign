@@ -5,7 +5,10 @@ import { getDb } from '@/core/workspace-lib/db-adapter';
 import { EFFECTS_POLL_INTERVAL_MS } from './runtime-config';
 import { getEffectById } from '@/core/effects/effects';
 import { resolveProviderSyncTransition } from '@/core/effects/generation-orchestrator';
-import { persistEffectOutputIfNeeded } from '@/core/effects/output-storage';
+import {
+  OutputNotSavableError,
+  persistEffectOutputIfNeeded,
+} from '@/core/effects/output-storage';
 import {
   getGenerationById,
   updateGenerationById,
@@ -16,6 +19,27 @@ const asObject = (value: unknown): Record<string, unknown> =>
 
 const readString = (value: unknown) =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
+
+/** A failed save downloads the whole result again, so it waits longer. */
+const SAVE_RETRY_DELAY_MS = 20_000;
+
+export const PROVIDER_UNAVAILABLE_ERROR =
+  'This task was started with a provider that is no longer available, so its result cannot be retrieved.';
+
+const getRecordedEffect = (generation: { effectId: number; input: unknown }) =>
+  getEffectById(
+    generation.effectId,
+    readString(asObject(asObject(generation.input)._provider).id) ?? undefined
+  );
+
+/**
+ * A task recorded with a removed provider can never finish. The history row is
+ * left as it is, because the task itself may well have succeeded there.
+ */
+export const getUnavailableProviderError = async (
+  generation: Parameters<typeof getRecordedEffect>[0]
+) =>
+  (await getRecordedEffect(generation)) ? null : PROVIDER_UNAVAILABLE_ERROR;
 
 async function syncGenerationOnce({
   wmTaskId,
@@ -29,12 +53,8 @@ async function syncGenerationOnce({
   if (generation.status === 'succeeded' || generation.status === 'failed') {
     return { ok: true as const, generation };
   }
-  const providerIdentity = asObject(asObject(generation.input)._provider);
-  const effect = await getEffectById(
-    effectId,
-    readString(providerIdentity.id) ?? undefined
-  );
-  if (!effect) return { ok: false as const, status: 404, error: 'Model not found' };
+  const effect = await getRecordedEffect(generation);
+  if (!effect) return { ok: false as const, status: 410, error: PROVIDER_UNAVAILABLE_ERROR };
   if (!generation.providerTaskId) {
     return { ok: true as const, generation };
   }
@@ -60,27 +80,37 @@ async function syncGenerationOnce({
     providerOutput: provider.output,
     providerError: provider.error ?? null,
   });
-  const output = provider.status === 'succeeded'
-    ? await persistEffectOutputIfNeeded({
+  let status = transition.publicStatus;
+  let output: unknown = transition.output;
+  let error = transition.error;
+  if (provider.status === 'succeeded') {
+    try {
+      output = await persistEffectOutputIfNeeded({
         output: transition.output,
         wmTaskId,
         effectId,
         effectType: effect.type,
-      })
-    : transition.output;
-  await updateGenerationById({
-    id: wmTaskId,
-    status: transition.publicStatus,
-    output,
-    error: transition.error,
-  });
+      });
+    } catch (cause) {
+      // Any other failure may pass, so the job stays open for the next check.
+      if (!(cause instanceof OutputNotSavableError)) {
+        await db.update(generationHistory).set({
+          lastProviderSyncAt: new Date(Date.now() + SAVE_RETRY_DELAY_MS - EFFECTS_POLL_INTERVAL_MS),
+        }).where(eq(generationHistory.id, wmTaskId));
+        throw cause;
+      }
+      status = 'failed';
+      error = cause.message;
+    }
+  }
+  await updateGenerationById({ id: wmTaskId, status, output, error });
   return {
     ok: true as const,
     generation: {
       ...generation,
-      status: transition.publicStatus,
+      status,
       output,
-      error: transition.error,
+      error,
       providerTaskId:
         typeof asObject(output).providerTaskId === 'string'
           ? (asObject(output).providerTaskId as string)

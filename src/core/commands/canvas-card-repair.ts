@@ -1,3 +1,8 @@
+import { getDraftDefaultsFromModel } from '@/core/beatcanvas/draft-defaults';
+import {
+  findWorkspaceModelOption,
+  getWorkspaceModelsByType,
+} from '@/core/effects/workspace-models';
 import { normalizeProjectSnapshotCard } from '@/core/projects/project-snapshot';
 
 const ASPECT_RATIOS = new Set([
@@ -28,6 +33,7 @@ const ASPECT_RATIOS = new Set([
 const OUTPUT_QUALITIES = new Set([
   '1k',
   '2k',
+  '3k',
   '480p',
   '720p',
   '768p',
@@ -45,7 +51,7 @@ const STATUSES = new Set([
 ]);
 const MODES = new Set(['quality', 'fast', 'lite']);
 const VARIANTS = new Set(['standard', 'pro']);
-const QUALITIES = new Set(['standard', 'high', 'low', 'medium']);
+const QUALITIES = new Set(['auto', 'standard', 'high', 'low', 'medium']);
 const LANGUAGES = new Set(['zh', 'en']);
 
 const pick = (value: unknown, allowed: Set<string>, fallback: string) =>
@@ -67,8 +73,33 @@ export const coerceCanvasDuration = (value: unknown) => {
   return '5s';
 };
 
+/**
+ * Settings the caller leaves out follow the chosen model, because no fixed
+ * value is accepted by all of them. Given settings are never replaced here.
+ */
+const withModelDefaults = (value: unknown) => {
+  if (typeof value !== 'object' || value === null) return value;
+  const card = value as Record<string, unknown>;
+  if (card.kind !== 'generation' || typeof card.modelId !== 'string') {
+    return value;
+  }
+  const type = card.type === 'video' ? 'video' : 'image';
+  const model = findWorkspaceModelOption(
+    getWorkspaceModelsByType(type === 'video' ? 'ai-video' : 'ai-image'),
+    card.modelId
+  );
+  if (!model) return value;
+
+  const { type: _type, modelId: _modelId, ...settings } =
+    getDraftDefaultsFromModel(type, model);
+  const omitted = Object.entries(settings).filter(
+    ([field]) => card[field] === undefined
+  );
+  return { ...card, ...Object.fromEntries(omitted) };
+};
+
 export function repairCanvasCardInput(value: unknown) {
-  const card = normalizeProjectSnapshotCard(value);
+  const card = normalizeProjectSnapshotCard(withModelDefaults(value));
   if (!card) return value;
   const duration = coerceCanvasDuration(card.duration);
   const name = card.name.trim() || 'Untitled';
@@ -97,6 +128,7 @@ export function repairCanvasCardInput(value: unknown) {
         mode: pick(card.generationSnapshot.mode, MODES, 'quality'),
         variant: pick(card.generationSnapshot.variant, VARIANTS, 'standard'),
         quality: pick(card.generationSnapshot.quality, QUALITIES, 'standard'),
+        sound: card.generationSnapshot.sound,
         characterOrientation: card.generationSnapshot.characterOrientation,
         backgroundSource: card.generationSnapshot.backgroundSource,
         resultText: card.generationSnapshot.resultText,
@@ -123,6 +155,7 @@ export function repairCanvasCardInput(value: unknown) {
           mode: pick(card.mode, MODES, 'quality'),
           variant: pick(card.variant, VARIANTS, 'standard'),
           quality: pick(card.quality, QUALITIES, 'standard'),
+          sound: card.sound,
           capturedAt: new Date().toISOString(),
         }
       : card.generationSnapshot;

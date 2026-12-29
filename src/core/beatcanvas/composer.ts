@@ -1,14 +1,15 @@
-import type {
-  WorkspaceAspectRatio,
-  WorkspaceBackgroundSource,
-  WorkspaceCharacterOrientation,
-  WorkspaceDuration,
-  WorkspaceLanguage,
-  WorkspaceModelMode,
-  WorkspaceModelOption,
-  WorkspaceModelVariant,
-  WorkspaceOutputQuality,
-  WorkspaceQualityOption,
+import {
+  getWorkspaceModelSettingOptions,
+  type WorkspaceAspectRatio,
+  type WorkspaceBackgroundSource,
+  type WorkspaceCharacterOrientation,
+  type WorkspaceDuration,
+  type WorkspaceLanguage,
+  type WorkspaceModelMode,
+  type WorkspaceModelOption,
+  type WorkspaceModelVariant,
+  type WorkspaceOutputQuality,
+  type WorkspaceQualityOption,
 } from '@/core/effects/workspace-models';
 import type {
   CanvasCard,
@@ -20,7 +21,7 @@ import type {
 } from './canvas-types';
 import { isCanvasAnalysisCard } from './canvas-types';
 
-type DraftModelSettings = Pick<
+export type DraftModelSettings = Pick<
   CanvasGenerationCard,
   | 'aspectRatio'
   | 'outputQuality'
@@ -29,6 +30,7 @@ type DraftModelSettings = Pick<
   | 'mode'
   | 'variant'
   | 'quality'
+  | 'sound'
   | 'characterOrientation'
   | 'backgroundSource'
 >;
@@ -96,12 +98,15 @@ export const resolveWorkspaceAspectRatioFromDimensions = ({
   width,
   height,
   fallback,
+  candidates = NUMERIC_WORKSPACE_ASPECT_RATIOS,
 }: {
   width: number;
   height: number;
   fallback: WorkspaceAspectRatio;
+  candidates?: readonly WorkspaceAspectRatio[];
 }): WorkspaceAspectRatio => {
   if (
+    candidates.length === 0 ||
     !Number.isFinite(width) ||
     !Number.isFinite(height) ||
     width <= 0 ||
@@ -111,7 +116,7 @@ export const resolveWorkspaceAspectRatioFromDimensions = ({
   }
 
   const targetRatio = width / height;
-  return NUMERIC_WORKSPACE_ASPECT_RATIOS.reduce((closest, candidate) => {
+  return candidates.reduce((closest, candidate) => {
     const closestRatio = toNumericAspectRatio(closest) ?? targetRatio;
     const candidateRatio = toNumericAspectRatio(candidate) ?? targetRatio;
     const closestDistance = Math.abs(Math.log(targetRatio / closestRatio));
@@ -182,7 +187,7 @@ const resolveSupportedValue = <T extends string>({
   return fallback ?? current;
 };
 
-const getReferenceCounts = ({
+export const getReferenceCounts = ({
   draftCard,
   cards,
 }: {
@@ -407,69 +412,144 @@ export const appendUniqueReferenceCardId = (
 export const getCompatibleDraftModelSettings = ({
   draftCard,
   model,
+  imageReferenceCount = 0,
+  prompt = '',
 }: {
   draftCard: DraftModelSettings;
   model: WorkspaceModelOption;
-}): DraftModelSettings => ({
-  aspectRatio: resolveSupportedValue<WorkspaceAspectRatio>({
-    current: draftCard.aspectRatio,
-    supported: model.supportedAspectRatios,
-    fallback: model.defaultAspectRatio,
-  }),
-  outputQuality: resolveSupportedValue<WorkspaceOutputQuality>({
-    current: draftCard.outputQuality,
-    supported: model.supportedOutputQualities,
-    fallback: model.defaultOutputQuality,
-  }),
-  duration: resolveSupportedValue<WorkspaceDuration>({
-    current: draftCard.duration,
-    supported: model.supportedDurations,
-    fallback: model.defaultDuration,
-  }),
-  language:
-    model.supportedLanguages && model.supportedLanguages.length > 0
-      ? resolveSupportedValue<WorkspaceLanguage>({
-          current: draftCard.language ?? model.defaultLanguage ?? 'en',
-          supported: model.supportedLanguages,
-          fallback: model.defaultLanguage,
-        })
-      : undefined,
-  mode: resolveSupportedValue<WorkspaceModelMode>({
-    current: draftCard.mode,
-    supported: model.modeOptions,
-    fallback: model.defaultMode,
-  }),
-  variant: resolveSupportedValue<WorkspaceModelVariant>({
-    current: draftCard.variant,
-    supported: model.variantOptions,
-    fallback: model.defaultVariant,
-  }),
-  quality: resolveSupportedValue<WorkspaceQualityOption>({
-    current: draftCard.quality,
-    supported: model.qualityOptions,
-    fallback: model.defaultQuality,
-  }),
-  characterOrientation:
-    model.characterOrientationOptions &&
-    model.characterOrientationOptions.length > 0
-      ? resolveSupportedValue<WorkspaceCharacterOrientation>({
-          current:
-            draftCard.characterOrientation ??
-            model.defaultCharacterOrientation ??
-            'video',
-          supported: model.characterOrientationOptions,
-          fallback: model.defaultCharacterOrientation,
-        })
-      : undefined,
-  backgroundSource:
-    model.backgroundSourceOptions && model.backgroundSourceOptions.length > 0
-      ? resolveSupportedValue<WorkspaceBackgroundSource>({
-          current:
-            draftCard.backgroundSource ??
-            model.defaultBackgroundSource ??
-            'input_video',
-          supported: model.backgroundSourceOptions,
-          fallback: model.defaultBackgroundSource,
-        })
-      : undefined,
-});
+  imageReferenceCount?: number;
+  prompt?: string;
+}): DraftModelSettings => {
+  const { outputQualities, soundOptions } = getWorkspaceModelSettingOptions({
+    model,
+    sound: draftCard.sound,
+    imageReferenceCount,
+    prompt,
+  });
+  const requestedSound = draftCard.sound ?? model.defaultSound;
+
+  return {
+    aspectRatio: resolveSupportedValue<WorkspaceAspectRatio>({
+      current: draftCard.aspectRatio,
+      supported: model.supportedAspectRatios,
+      fallback: model.defaultAspectRatio,
+    }),
+    outputQuality: resolveSupportedValue<WorkspaceOutputQuality>({
+      current: draftCard.outputQuality,
+      supported: outputQualities,
+      fallback:
+        model.defaultOutputQuality &&
+        outputQualities.includes(model.defaultOutputQuality)
+          ? model.defaultOutputQuality
+          : (outputQualities[0] ?? model.defaultOutputQuality),
+    }),
+    duration: resolveSupportedValue<WorkspaceDuration>({
+      current: draftCard.duration,
+      supported: model.supportedDurations,
+      fallback: model.defaultDuration,
+    }),
+    language:
+      model.supportedLanguages && model.supportedLanguages.length > 0
+        ? resolveSupportedValue<WorkspaceLanguage>({
+            current: draftCard.language ?? model.defaultLanguage ?? 'en',
+            supported: model.supportedLanguages,
+            fallback: model.defaultLanguage,
+          })
+        : undefined,
+    mode: resolveSupportedValue<WorkspaceModelMode>({
+      current: draftCard.mode,
+      supported: model.modeOptions,
+      fallback: model.defaultMode,
+    }),
+    variant: resolveSupportedValue<WorkspaceModelVariant>({
+      current: draftCard.variant,
+      supported: model.variantOptions,
+      fallback: model.defaultVariant,
+    }),
+    quality: resolveSupportedValue<WorkspaceQualityOption>({
+      current: draftCard.quality,
+      supported: model.qualityOptions,
+      fallback: model.defaultQuality,
+    }),
+    sound:
+      requestedSound === undefined || soundOptions.includes(requestedSound)
+        ? requestedSound
+        : soundOptions[0],
+    characterOrientation:
+      model.characterOrientationOptions &&
+      model.characterOrientationOptions.length > 0
+        ? resolveSupportedValue<WorkspaceCharacterOrientation>({
+            current:
+              draftCard.characterOrientation ??
+              model.defaultCharacterOrientation ??
+              'video',
+            supported: model.characterOrientationOptions,
+            fallback: model.defaultCharacterOrientation,
+          })
+        : undefined,
+    backgroundSource:
+      model.backgroundSourceOptions && model.backgroundSourceOptions.length > 0
+        ? resolveSupportedValue<WorkspaceBackgroundSource>({
+            current:
+              draftCard.backgroundSource ??
+              model.defaultBackgroundSource ??
+              'input_video',
+            supported: model.backgroundSourceOptions,
+            fallback: model.defaultBackgroundSource,
+          })
+        : undefined,
+  };
+};
+
+/**
+ * Settings of a saved draft that the model no longer accepts, or does not
+ * accept together with the attached images, mapped to accepted values.
+ */
+export const getDraftSettingCorrections = (
+  input: Parameters<typeof getCompatibleDraftModelSettings>[0]
+): Partial<DraftModelSettings> => {
+  const { draftCard, model } = input;
+  const compatible = getCompatibleDraftModelSettings(input);
+  const corrections: Partial<DraftModelSettings> = {};
+
+  if (
+    model.supportedAspectRatios?.length &&
+    compatible.aspectRatio !== draftCard.aspectRatio
+  ) {
+    corrections.aspectRatio = compatible.aspectRatio;
+  }
+  if (
+    model.supportedOutputQualities?.length &&
+    compatible.outputQuality !== draftCard.outputQuality
+  ) {
+    corrections.outputQuality = compatible.outputQuality;
+  }
+  if (
+    model.supportedDurations?.length &&
+    compatible.duration !== draftCard.duration
+  ) {
+    corrections.duration = compatible.duration;
+  }
+  if (
+    model.qualityOptions?.length &&
+    compatible.quality !== draftCard.quality
+  ) {
+    corrections.quality = compatible.quality;
+  }
+  if (
+    draftCard.characterOrientation !== undefined &&
+    compatible.characterOrientation !== undefined &&
+    compatible.characterOrientation !== draftCard.characterOrientation
+  ) {
+    corrections.characterOrientation = compatible.characterOrientation;
+  }
+  if (
+    draftCard.sound !== undefined &&
+    compatible.sound !== undefined &&
+    compatible.sound !== draftCard.sound
+  ) {
+    corrections.sound = compatible.sound;
+  }
+
+  return corrections;
+};

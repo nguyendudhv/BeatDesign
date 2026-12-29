@@ -5,11 +5,20 @@ import {
   getWorkspaceEffectRegistryEntry,
   getWorkspaceEffectRegistryEntryByEffectId,
 } from '@/core/effects/effect-registry';
+import {
+  getRetiredWorkspaceModel,
+  getRetiredWorkspaceModelByEffectId,
+} from '@/core/effects/retired-models';
+import { PROVIDER_UNAVAILABLE_ERROR } from '@/core/effects/generation-sync';
+import { readGenerationProgress } from '@/core/effects/generation-progress';
 import { resolveOutputMedia } from '@/core/effects/output-media';
 import {
   isVideoAnalysisEffectId,
   resolveVideoAnalysisText,
+  VIDEO_ANALYSIS_MODEL_ID,
 } from '@/core/effects/video-analysis';
+import { resumeUnfinishedGenerations } from '@/core/effects/server-poller';
+import { getGenerationProvider } from '@/core/generation-providers/registry';
 import { getDb } from '@/core/workspace-lib/db-adapter';
 
 import type { GenerationStatus } from './record-generation';
@@ -17,6 +26,8 @@ import type { GenerationStatus } from './record-generation';
 export type ProjectGenerationItem = {
   id: string;
   status: GenerationStatus;
+  /** What the provider last reported for a running task; null when unknown. */
+  progress: number | null;
   prompt: string | null;
   modelId: string | null;
   modelName: string | null;
@@ -28,6 +39,8 @@ export type ProjectGenerationItem = {
   outputQuality: string | null;
   mode: string | null;
   duration: string | null;
+  quality: string | null;
+  sound: boolean | null;
   referenceImages: string[];
   referenceVideos: string[];
   error: string | null;
@@ -102,13 +115,27 @@ export const toProjectGenerationItem = (
   const entry = recordedModelId
     ? getWorkspaceEffectRegistryEntry(recordedModelId)
     : getWorkspaceEffectRegistryEntryByEffectId(row.effectId);
+  const retiredModel = entry
+    ? null
+    : recordedModelId
+      ? getRetiredWorkspaceModel(recordedModelId)
+      : getRetiredWorkspaceModelByEffectId(row.effectId);
   const isAnalysis =
-    recordedModelId === 'video-analysis' || isVideoAnalysisEffectId(row.effectId);
+    recordedModelId === VIDEO_ANALYSIS_MODEL_ID ||
+    isVideoAnalysisEffectId(row.effectId);
   const media = resolveOutputMedia(row.output);
   const analysisModelName =
     input?.analysis_depth === 'deep'
       ? 'Video Analysis Pro'
       : 'Video Analysis Standard';
+  // Nothing can finish a task of a removed provider, so it must not be shown as
+  // running. The stored row stays as it is.
+  const recordedProviderId = readString(providerIdentity?.id);
+  const isRunning = row.status === 'pending' || row.status === 'processing';
+  const isUnfinishable =
+    isRunning &&
+    recordedProviderId !== null &&
+    !getGenerationProvider(recordedProviderId);
   const createdAt =
     row.createdAt instanceof Date
       ? row.createdAt.toISOString()
@@ -116,17 +143,23 @@ export const toProjectGenerationItem = (
 
   return {
     id: row.id,
-    status: row.status as GenerationStatus,
+    status: isUnfinishable ? 'failed' : (row.status as GenerationStatus),
+    progress:
+      isRunning && !isUnfinishable ? readGenerationProgress(row.output) : null,
     prompt: row.submittedPrompt,
     modelId:
       recordedModelId ??
       readString(input?.model) ??
       entry?.id ??
-      (isAnalysis ? 'video-analysis' : null),
-    modelName: entry?.name ?? (isAnalysis ? analysisModelName : null),
+      retiredModel?.id ??
+      (isAnalysis ? VIDEO_ANALYSIS_MODEL_ID : null),
+    modelName:
+      entry?.name ??
+      retiredModel?.name ??
+      (isAnalysis ? analysisModelName : null),
     mediaType: isAnalysis
       ? 'analysis'
-      : entry?.workspaceType === 'ai-image'
+      : entry?.workspaceType === 'ai-image' || retiredModel?.kind === 'image'
         ? 'image'
         : 'video',
     resultUrl: media.resultUrl,
@@ -136,13 +169,15 @@ export const toProjectGenerationItem = (
     outputQuality: readString(input?.wmOutputQuality),
     mode: readString(input?.mode),
     duration: readString(input?.wmDuration),
+    quality: readString(input?.quality),
+    sound: typeof input?.wmSound === 'boolean' ? input.wmSound : null,
     referenceImages: readUrlList(
       input?.image_urls,
       input?.image_url,
       input?.last_frame
     ),
     referenceVideos: readUrlList(input?.video_urls, input?.video_url),
-    error: row.error,
+    error: isUnfinishable ? PROVIDER_UNAVAILABLE_ERROR : row.error,
     createdAt,
   };
 };
@@ -152,6 +187,9 @@ export const toChronologicalProjectGenerationItems = (
 ) => [...newestFirstRows].reverse().map(toProjectGenerationItem);
 
 export async function listProjectGenerations(projectId: string, limit = 80) {
+  await resumeUnfinishedGenerations().catch((cause) =>
+    console.error('resuming unfinished generations failed:', cause)
+  );
   const db = await getDb();
   const rows = await db
     .select({

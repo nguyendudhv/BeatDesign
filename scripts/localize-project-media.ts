@@ -1,10 +1,13 @@
-import { isOfficialBeatApiMediaUrl } from '@/core/effects/beatapi-media-url';
 import {
   createLocalProviderAssetId,
   LOCAL_MEDIA_DOWNLOAD_TIMEOUT_MS,
   MAX_LOCAL_IMAGE_ASSET_BYTES,
   MAX_LOCAL_VIDEO_ASSET_BYTES,
 } from '@/core/effects/output-storage';
+import {
+  fetchTrustedMedia,
+  isTrustedMediaUrl,
+} from '@/core/effects/provider-media-url';
 import {
   LOCAL_PROJECT_ASSET_BUCKET,
   LOCAL_PROJECT_ASSET_PROVIDER,
@@ -40,7 +43,7 @@ const localizeProject = async (projectId: string) => {
   const cardsWithRemoteMedia = state.snapshot.cards.filter(
     (card): card is typeof card & { type: 'image' | 'video'; url: string } =>
       (card.type === 'image' || card.type === 'video') &&
-      Boolean(card.url && isOfficialBeatApiMediaUrl(card.url))
+      Boolean(card.url && isTrustedMediaUrl(card.url))
   );
   if (cardsWithRemoteMedia.length === 0) return { cards: 0, files: 0 };
 
@@ -53,8 +56,8 @@ const localizeProject = async (projectId: string) => {
     const providerUrl = card.url as string;
     if (localizedByProviderUrl.has(providerUrl)) continue;
 
-    const response = await fetch(providerUrl, {
-      signal: AbortSignal.timeout(LOCAL_MEDIA_DOWNLOAD_TIMEOUT_MS),
+    const response = await fetchTrustedMedia(providerUrl, {
+      timeoutMs: LOCAL_MEDIA_DOWNLOAD_TIMEOUT_MS,
     });
     if (!response.ok) {
       throw new Error(`Download failed (${response.status}): ${providerUrl}`);

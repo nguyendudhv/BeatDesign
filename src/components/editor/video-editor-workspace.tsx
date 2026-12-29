@@ -78,7 +78,14 @@ import {
   type TimelineClipInteractionPreview,
   type TimelineDragMode,
 } from '@/core/editor/timeline-interaction';
-import { redoTimelineSelection } from '@/core/editor/beatapi-redo';
+import {
+  EDITOR_REDO_MODEL_NAME,
+  EDITOR_REDO_PROMPT_MAX_CHARS,
+  isRedoDurationSupported,
+  redoTimelineSelection,
+  EDITOR_REDO_MODEL_ID,
+} from '@/core/editor/beatapi-redo';
+import { useGenerationModules } from '@/components/app/use-generation-modules';
 import { fetchRecentAssets } from '@/core/workspace-lib/app/workspace-client-api';
 import { apiJsonGet, apiJsonPost } from '@/lib/api-client';
 import { seekStaticVideoPreview } from '@/core/media/video-preview';
@@ -182,6 +189,14 @@ export function VideoEditorWorkspace({
   projectName: string;
 }) {
   const t = useTranslations('AppShell.editor');
+  const studioMessages = useTranslations('AppShell.studio.messages');
+  // AI redo makes a video with one fixed model, so it follows both switches.
+  const generationModules = useGenerationModules();
+  const redoOffMessage = !generationModules.video
+    ? studioMessages('videoGenerationOff')
+    : generationModules.disabledModels.includes(EDITOR_REDO_MODEL_ID)
+      ? studioMessages('modelOff', { model: EDITOR_REDO_MODEL_NAME })
+      : null;
   const loadFailedMessage = t('errors.loadFailed');
   const saveFailedMessage = t('errors.saveFailed');
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -233,6 +248,13 @@ export function VideoEditorWorkspace({
   const [redoPrompt, setRedoPrompt] = useState('');
   const [redoStatus, setRedoStatus] = useState('');
   const [isRedoing, setIsRedoing] = useState(false);
+  const isUnmountedRef = useRef(false);
+  useEffect(() => {
+    isUnmountedRef.current = false;
+    return () => {
+      isUnmountedRef.current = true;
+    };
+  }, []);
   const [mediaSearch, setMediaSearch] = useState('');
   const [mediaView, setMediaView] = useState<'grid' | 'list'>('grid');
   const [historyRevision, setHistoryRevision] = useState(0);
@@ -1342,7 +1364,13 @@ export function VideoEditorWorkspace({
           clipId: selectedClip.id,
         },
       });
-      return { asset, file: derivedFile, blob, filename };
+      return {
+        asset,
+        file: derivedFile,
+        blob,
+        filename,
+        metadata: derivedMetadata,
+      };
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('errors.exportFailed'));
       return null;
@@ -1443,6 +1471,10 @@ export function VideoEditorWorkspace({
 
   const runRedo = async () => {
     if (!selectedClip || selectedClip.sourceType !== 'video') return;
+    if (!isRedoDurationSupported(selectedClip.duration)) {
+      setError(t('errors.redoDuration'));
+      return;
+    }
     setIsRedoing(true);
     setError(null);
     setRedoStatus(t('redo.preparing'));
@@ -1454,12 +1486,16 @@ export function VideoEditorWorkspace({
         file: derived.file,
         prompt: redoPrompt,
         durationSec: selectedClip.duration,
+        width: derived.metadata.width,
+        height: derived.metadata.height,
+        shouldStop: () => isUnmountedRef.current,
         onStatus: (status) => setRedoStatus(t(`redo.status.${status}`)),
       });
+      if (!result) return;
       const resultFileResponse = await fetch(result.resultUrl);
       if (!resultFileResponse.ok) throw new Error(t('errors.sourceUnavailable'));
       const resultBlob = await resultFileResponse.blob();
-      const resultFile = new File([resultBlob], 'beatapi-redo.mp4', {
+      const resultFile = new File([resultBlob], 'ai-redo.mp4', {
         type: resultBlob.type || 'video/mp4',
       });
       const resultMetadata = await inspectLocalMedia(resultFile);
@@ -1986,7 +2022,7 @@ export function VideoEditorWorkspace({
               </button>
             )}
 
-            {redoOpen && selectedClip?.sourceType === 'video' ? (
+            {redoOpen && !redoOffMessage && selectedClip?.sourceType === 'video' ? (
               <aside className="absolute bottom-4 right-4 top-4 z-20 flex w-[min(340px,calc(100%-2rem))] flex-col rounded-2xl border border-white/10 bg-[#111214]/96 p-4 shadow-2xl backdrop-blur-xl">
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -2006,7 +2042,7 @@ export function VideoEditorWorkspace({
                 </div>
                 <div className="mt-4 rounded-xl border border-white/[0.08] bg-white/[0.035] px-3 py-2.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-white/75">Seedance 2</span>
+                    <span className="font-medium text-white/75">{EDITOR_REDO_MODEL_NAME}</span>
                     <span className="font-[520] tabular-nums tracking-[-0.01em] text-white/42">{selectedClip.duration.toFixed(2)}s</span>
                   </div>
                   <p className="mt-1 text-[10px] text-white/35">{t('redo.billingNotice')}</p>
@@ -2015,7 +2051,7 @@ export function VideoEditorWorkspace({
                   value={redoPrompt}
                   onChange={(event) => setRedoPrompt(event.target.value)}
                   placeholder={t('redo.placeholder')}
-                  maxLength={5000}
+                  maxLength={EDITOR_REDO_PROMPT_MAX_CHARS}
                   className="mt-3 min-h-24 resize-none rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-xs leading-5 text-white outline-none placeholder:text-white/25 focus:border-[var(--beat-accent)]/55"
                 />
                 <button
@@ -2734,7 +2770,12 @@ export function VideoEditorWorkspace({
                     <button
                       type="button"
                       onClick={() => setRedoOpen((current) => !current)}
-                      disabled={selectedClip.sourceType !== 'video' || isRedoing}
+                      disabled={
+                        Boolean(redoOffMessage) ||
+                        selectedClip.sourceType !== 'video' ||
+                        isRedoing
+                      }
+                      title={redoOffMessage ?? undefined}
                       className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.035] text-[11px] font-[540] text-white/62 transition hover:bg-white/[0.07] hover:text-white disabled:opacity-30"
                     >
                       <Sparkles className="size-3.5" />

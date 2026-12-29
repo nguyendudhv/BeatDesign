@@ -1,12 +1,12 @@
 export const meta = {
   title: 'BeatDesign Privacy Policy',
-  description: 'How the local-first BeatDesign workspace stores data and connects to BeatAPI and other services.',
+  description: 'How the local-first BeatDesign workspace stores data and connects to Genway and other services.',
   updated_at: '2026-08-22',
 }
 
 BeatDesign is an open-source, local-first AI canvas maintained by BeatAPI. This Privacy Policy explains how the official BeatDesign distribution stores information locally and when information leaves your environment.
 
-This policy applies to BeatDesign itself. When you use a BeatAPI account, API key, credits, file service, or hosted generation workflow, the [BeatAPI Privacy Policy](https://beatapi.io/privacy-policy) also applies to BeatAPI's processing.
+This policy applies to BeatDesign itself. When you use a Genway account, API key, credits, uploads, or generation service, Genway's own policy and terms also apply to its processing.
 
 ## 1. Local-first by default
 
@@ -21,7 +21,7 @@ Depending on the features you use, BeatDesign may store the following in your lo
 - Project names, Canvas documents, Studio settings, node positions, and workflow state.
 - Imported images, videos, audio, and related local asset indexes.
 - Prompts, generation settings, model selections, task identifiers, status history, and output URLs.
-- BeatAPI configuration, masked credential previews, and storage configuration.
+- Genway configuration, masked credential previews, and storage configuration.
 - Technical records needed to recover projects, prevent duplicate submissions, and display generation history.
 
 The operator of the installation controls this database and the files attached to it.
@@ -32,10 +32,10 @@ When you confirm a generation, BeatDesign sends the information needed to perfor
 
 - Your prompt, model choice, duration, resolution, aspect ratio, and other generation parameters.
 - Selected reference images, video, audio, subtitles, source URLs, or other media.
-- A BeatAPI API key sent server-to-server for authentication.
+- A Genway API key sent server-to-server for authentication.
 - Project or request identifiers needed for task status, error handling, and output retrieval.
 
-These requests are sent to the official BeatAPI endpoint and may be processed by BeatAPI's upstream AI, infrastructure, storage, and security providers. Provider processing is governed by the [BeatAPI Privacy Policy](https://beatapi.io/privacy-policy) and any model-specific terms that apply.
+These requests are sent to the Genway API (`api.genway.io`) and may be processed by the upstream providers Genway uses. Provider processing is governed by Genway's own policy and terms and any model-specific terms that apply.
 
 ## 4. API keys and storage credentials
 
@@ -45,9 +45,9 @@ Credentials are used to make the provider or storage requests you initiate. Beat
 
 ## 5. Storage and generated media
 
-Imported local assets are copied into the project-owned local asset directory in the default SQLite setup. When a confirmed workflow requires a remote reference, BeatDesign may upload that reference just in time to BeatAPI Files or to storage configured by the operator.
+Imported local assets are copied into the project-owned local asset directory in the default SQLite setup. When a confirmed workflow requires a remote reference, BeatDesign uploads that reference just in time to Genway, or to storage configured by the operator, from which it is then imported into Genway.
 
-Generated files may remain at URLs returned by BeatAPI or an upstream provider and may be indexed locally instead of copied to your device. Availability and retention of those remote files are controlled by the relevant service. Download important outputs if you need a durable local copy.
+Generated files are saved into the local project storage. Genway deletes the result files it holds after its own retention period and controls their availability until then.
 
 ## 6. Browser data, cookies, and telemetry
 
@@ -63,7 +63,7 @@ If you operate BeatDesign for other people, you must provide an accurate privacy
 
 ## 8. How information may be used or disclosed
 
-The BeatDesign open-source project does not receive your local workspace data by default. Information intentionally sent to BeatAPI is used and disclosed as described in the BeatAPI Privacy Policy, including to provide requested workflows, authenticate requests, operate credits and billing, secure the service, troubleshoot failures, comply with law, and work with necessary service providers.
+The BeatDesign open-source project does not receive your local workspace data by default. Information intentionally sent to Genway is used and disclosed under Genway's own policy and terms.
 
 We do not claim that third-party AI providers have identical privacy or retention practices. Review the applicable provider information before submitting sensitive or regulated content.
 
@@ -71,7 +71,7 @@ We do not claim that third-party AI providers have identical privacy or retentio
 
 Local project data remains in the database and project asset folders controlled by you or your deployment operator until it is deleted, overwritten, or removed according to that environment's backup and retention practices.
 
-Deleting a local project does not necessarily delete information already sent to BeatAPI, storage providers, or upstream model providers. To request access, correction, export, or deletion of information held by BeatAPI, contact [support@beatapi.io](mailto:support@beatapi.io). Other providers may require a separate request under their own policies.
+Deleting a local project does not necessarily delete information already sent to Genway, storage providers, or upstream model providers. To request access, correction, export, or deletion of information held by BeatAPI, contact [support@beatapi.io](mailto:support@beatapi.io). Other providers may require a separate request under their own policies.
 
 ## 10. Security
 

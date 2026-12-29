@@ -12,21 +12,18 @@ import type {
 } from '@/core/effects/workspace-models';
 import type {
   CanvasCard,
-  CanvasGenerationMode,
   CanvasCardMediaType,
   CanvasDraftCard,
 } from '@/core/beatcanvas/canvas-types';
 import { isCanvasDraftCard } from '@/core/beatcanvas/canvas-types';
 import {
+  type DraftModelSettings,
   getCompatibleDraftModelSettings,
+  getReferenceCounts,
   isDraftBusyStatus,
 } from '@/core/beatcanvas/composer';
 import { getDraftDefaultsFromModel } from '@/core/beatcanvas/draft-defaults';
 import { getSelectableModel } from '@/core/beatcanvas/generation-controller';
-import {
-  VIDEO_ANALYSIS_MODEL_ID,
-  type VideoAnalysisDepth,
-} from '@/core/effects/video-analysis';
 import type { MutableRefObject } from 'react';
 import { useCallback } from 'react';
 
@@ -109,33 +106,12 @@ export function useBeatCanvasDraftActions({
   );
 
   const handleDraftTaskTypeChange = useCallback(
-    (draftId: string, taskType: CanvasGenerationMode) => {
+    (draftId: string, taskType: CanvasCardMediaType) => {
       const currentCard = canvasCardsRef.current[draftId];
       if (
         !isCanvasDraftCard(currentCard) ||
         isDraftBusyStatus(currentCard.status)
       ) {
-        return;
-      }
-
-      if (taskType === 'analysis') {
-        const videoReferenceId = currentCard.referenceCardIds.find(
-          (cardId) => canvasCardsRef.current[cardId]?.type === 'video'
-        );
-        updateDraftCard(draftId, (current) => ({
-          ...current,
-          type: 'video',
-          generationMode: 'analysis',
-          analysisDepth: current.analysisDepth ?? 'standard',
-          name: studioT('analysis.modeLabel'),
-          modelId: VIDEO_ANALYSIS_MODEL_ID,
-          referenceCardIds: videoReferenceId ? [videoReferenceId] : [],
-          url: null,
-          resultText: null,
-          status: 'idle',
-          error: null,
-        }));
-        setActiveComposerCardId(draftId);
         return;
       }
 
@@ -162,6 +138,7 @@ export function useBeatCanvasDraftActions({
         mode: defaults.mode,
         variant: defaults.variant,
         quality: defaults.quality,
+        sound: defaults.sound,
         characterOrientation: defaults.characterOrientation,
         backgroundSource: defaults.backgroundSource,
         resultText: null,
@@ -180,27 +157,6 @@ export function useBeatCanvasDraftActions({
       updateDraftCard,
       videoModels,
     ]
-  );
-
-  const handleDraftAnalysisDepthChange = useCallback(
-    (draftId: string, analysisDepth: VideoAnalysisDepth) => {
-      const currentCard = canvasCardsRef.current[draftId];
-      if (
-        !isCanvasDraftCard(currentCard) ||
-        currentCard.generationMode !== 'analysis' ||
-        isDraftBusyStatus(currentCard.status)
-      ) {
-        return;
-      }
-
-      updateDraftCard(draftId, {
-        analysisDepth,
-        status: 'idle',
-        error: null,
-      });
-      setActiveComposerCardId(draftId);
-    },
-    [canvasCardsRef, setActiveComposerCardId, updateDraftCard]
   );
 
   const handleDraftModelChange = useCallback(
@@ -223,6 +179,11 @@ export function useBeatCanvasDraftActions({
       const nextSettings = getCompatibleDraftModelSettings({
         draftCard: currentCard,
         model,
+        imageReferenceCount: getReferenceCounts({
+          draftCard: currentCard,
+          cards: canvasCardsRef.current,
+        }).image,
+        prompt: currentCard.prompt,
       });
 
       updateDraftCard(draftId, (current) => ({
@@ -316,6 +277,23 @@ export function useBeatCanvasDraftActions({
     [updateEditableDraft]
   );
 
+  const handleDraftSoundChange = useCallback(
+    (draftId: string, sound: boolean) =>
+      updateEditableDraft(draftId, (value: boolean) => ({ sound: value }))(
+        sound
+      ),
+    [updateEditableDraft]
+  );
+
+  const handleDraftSettingsCorrect = useCallback(
+    (draftId: string, corrections: Partial<DraftModelSettings>) =>
+      updateEditableDraft(
+        draftId,
+        (value: Partial<DraftModelSettings>) => value
+      )(corrections),
+    [updateEditableDraft]
+  );
+
   const handleDraftLanguageChange = useCallback(
     (draftId: string, language: WorkspaceLanguage) =>
       updateEditableDraft(draftId, (value: WorkspaceLanguage) => ({
@@ -344,7 +322,6 @@ export function useBeatCanvasDraftActions({
   );
 
   return {
-    handleDraftAnalysisDepthChange,
     handleCreatePromptDraft,
     handleDraftBackgroundSourceChange,
     handleDraftAspectRatioChange,
@@ -356,6 +333,8 @@ export function useBeatCanvasDraftActions({
     handleDraftOutputQualityChange,
     handleDraftPromptChange,
     handleDraftQualityChange,
+    handleDraftSettingsCorrect,
+    handleDraftSoundChange,
     handleDraftTaskTypeChange,
     handleDraftVariantChange,
   };

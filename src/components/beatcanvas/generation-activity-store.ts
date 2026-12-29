@@ -1,0 +1,73 @@
+import { useCallback, useSyncExternalStore } from 'react';
+
+/**
+ * What a generation card is doing right now in this browser tab. It is kept
+ * outside the Canvas document, so progress is never saved or synchronized.
+ */
+export type GenerationActivity = {
+  /** The percentage the provider reported, or null before the first one. */
+  progress: number | null;
+};
+
+export type GenerationActivityHandle = {
+  setProgress: (progress: number | null) => void;
+  end: () => void;
+};
+
+const activities = new Map<string, GenerationActivity>();
+const owners = new Map<string, symbol>();
+const listeners = new Set<() => void>();
+
+const notify = () => {
+  for (const listener of listeners) listener();
+};
+
+/** Marks a card as active. A later run on the same card takes over from this one. */
+export function beginGenerationActivity(
+  cardId: string
+): GenerationActivityHandle {
+  const owner = Symbol(cardId);
+  owners.set(cardId, owner);
+  activities.set(cardId, { progress: null });
+  notify();
+
+  return {
+    setProgress: (progress) => {
+      if (owners.get(cardId) !== owner || progress === null) return;
+      if (activities.get(cardId)?.progress === progress) return;
+      activities.set(cardId, { progress });
+      notify();
+    },
+    end: () => {
+      if (owners.get(cardId) !== owner) return;
+      owners.delete(cardId);
+      activities.delete(cardId);
+      notify();
+    },
+  };
+}
+
+export const getGenerationActivity = (cardId: string) =>
+  activities.get(cardId) ?? null;
+
+export function clearGenerationActivities() {
+  if (activities.size === 0) return;
+  activities.clear();
+  owners.clear();
+  notify();
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+export function useGenerationActivity(cardId: string) {
+  const getSnapshot = useCallback(
+    () => getGenerationActivity(cardId),
+    [cardId]
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}

@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { respData, respErr } from '@/lib/resp';
 import { getConfig, saveConfigs } from '@/modules/config/service';
 import { validateTrustedLocalJsonMutation } from '@/lib/trusted-local-request';
+import { isTrustedMediaUrl } from '@/core/effects/provider-media-url';
 import { validateStorageEndpoint } from '@/core/workspace-storage/endpoint-policy';
 import {
   MAX_WORKSPACE_JSON_REQUEST_BYTES,
@@ -10,10 +11,10 @@ import {
   RequestBodyTooLargeError,
 } from '@/lib/request-body-limit';
 
-type StorageMode = 'beatapi' | 's3';
+type StorageMode = 'genway' | 's3';
 
 function normalizeMode(value: string | undefined): StorageMode {
-  return value === 's3' ? 's3' : 'beatapi';
+  return value === 's3' ? 's3' : 'genway';
 }
 
 async function GET() {
@@ -76,8 +77,8 @@ async function POST({ request }: { request: Request }) {
       if (error instanceof RequestBodyTooLargeError) throw error;
       return null;
     });
-    if (!body || (body.mode !== 'beatapi' && body.mode !== 's3')) {
-      return respErr('Storage mode must be beatapi or s3', 400);
+    if (!body || (body.mode !== 'genway' && body.mode !== 's3')) {
+      return respErr('Storage mode must be genway or s3', 400);
     }
 
     const mode = body.mode as StorageMode;
@@ -157,18 +158,11 @@ async function POST({ request }: { request: Request }) {
       next.R2_ENDPOINT = endpointPolicy.endpoint;
 
       const publicUrl = next.R2_PUBLIC_URL || (await getConfig('R2_PUBLIC_URL')) || '';
-      let parsedPublicUrl: URL;
-      try {
-        parsedPublicUrl = new URL(publicUrl);
-      } catch {
-        return respErr('Custom storage public URL is invalid', 400);
-      }
-      if (
-        parsedPublicUrl.protocol !== 'https:' ||
-        parsedPublicUrl.username ||
-        parsedPublicUrl.password
-      ) {
-        return respErr('Custom storage public URL must use HTTPS', 400);
+      if (!isTrustedMediaUrl(publicUrl)) {
+        return respErr(
+          'Custom storage public URL must be a public HTTPS address on the default port',
+          400
+        );
       }
     }
 

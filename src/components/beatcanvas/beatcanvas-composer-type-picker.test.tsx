@@ -34,7 +34,7 @@ test('renders the selected generation type as a compact composer field', () => {
   assert.doesNotMatch(html, />Video</);
 });
 
-test('open type picker keeps Canvas aligned with Studio image, video, and analysis modes', () => {
+test('open type picker offers only image and video', () => {
   const html = renderToStaticMarkup(
     <BeatCanvasComposerTypePicker
       activeDraftId="draft-1"
@@ -49,6 +49,22 @@ test('open type picker keeps Canvas aligned with Studio image, video, and analys
 
   assert.match(html, />Image</);
   assert.match(html, />Video</);
-  assert.match(html, />Analyze</);
+  assert.doesNotMatch(html, />Analyze</);
   assert.match(html, /text-\[var\(--beat-accent\)\]/);
+});
+
+test('a saved analysis card still shows its type', () => {
+  const html = renderToStaticMarkup(
+    <BeatCanvasComposerTypePicker
+      activeDraftId="draft-1"
+      isDraftBusy={false}
+      isOpen={false}
+      labels={labels}
+      onDraftTaskTypeChange={() => {}}
+      onOpenChange={() => {}}
+      selectedType="analysis"
+    />
+  );
+
+  assert.match(html, />Analyze</);
 });

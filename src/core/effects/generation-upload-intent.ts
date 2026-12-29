@@ -24,7 +24,7 @@ type DbClient = Awaited<ReturnType<typeof getDb>>;
 
 type CompletedUpload = {
   slotId: string;
-  provider: 'beatapi' | 's3';
+  provider: 'genway' | 's3';
   bucket: string;
   key: string;
   url: string;

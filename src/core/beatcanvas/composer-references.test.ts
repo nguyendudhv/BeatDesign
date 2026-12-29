@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { WorkspaceModelOption } from '@/core/effects/workspace-models';
+import {
+  findWorkspaceModelOption,
+  getWorkspaceModelsByType,
+  type WorkspaceModelOption,
+} from '@/core/effects/workspace-models';
 import type { CanvasCard, CanvasGenerationCard } from './canvas-types';
 import {
   canUseCanvasCardAsGenerationReference,
+  getCompatibleDraftModelSettings,
   getDraftReferencePickerOptions,
+  getDraftSettingCorrections,
   listCompatibleCanvasReferenceCards,
   removeReferenceCardId,
   resolveReferenceDrivenDraftAspectRatio,
@@ -152,7 +158,7 @@ test('video analysis can select a generated output as @Video', () => {
     id: 'output-video',
     kind: 'output',
     type: 'video',
-    url: 'https://media.beatapi.io/outputs/generated.mp4',
+    url: 'https://media.example.com/outputs/generated.mp4',
     sourceConfigCardId: 'generator',
     generationRunId: 'run-1',
     generationSnapshot: {
@@ -407,4 +413,109 @@ test('preserves every compatible reference video in attachment order', () => {
       ],
     }
   );
+});
+
+const getVideoModel = (id: string) => {
+  const model = findWorkspaceModelOption(
+    getWorkspaceModelsByType('ai-video'),
+    id
+  );
+  assert.ok(model, id);
+  return model;
+};
+
+const makeVideoDraft = (
+  overrides: Partial<CanvasGenerationCard>
+): CanvasGenerationCard => ({
+  ...makeDraft(),
+  type: 'video',
+  aspectRatio: '16:9',
+  outputQuality: '720p',
+  duration: '5s',
+  ...overrides,
+});
+
+const getCorrections = (
+  modelId: string,
+  overrides: Partial<CanvasGenerationCard>,
+  imageReferenceCount = 0
+) => {
+  const draftCard = makeVideoDraft({ modelId, ...overrides });
+  return getDraftSettingCorrections({
+    draftCard,
+    model: getVideoModel(modelId),
+    imageReferenceCount,
+    prompt: draftCard.prompt,
+  });
+};
+
+test('switching models keeps accepted settings and replaces the others', () => {
+  const settings = getCompatibleDraftModelSettings({
+    draftCard: makeVideoDraft({
+      aspectRatio: '9:16',
+      outputQuality: '4k',
+      duration: '12s',
+      sound: false,
+    }),
+    model: getVideoModel('kling-3'),
+  });
+
+  assert.equal(settings.aspectRatio, '9:16');
+  assert.equal(settings.outputQuality, '720p');
+  assert.equal(settings.duration, '5s');
+  assert.equal(settings.sound, false);
+});
+
+test('a saved draft with accepted settings is left alone', () => {
+  assert.deepEqual(getCorrections('kling-3', { sound: true }), {});
+  assert.deepEqual(getCorrections('seedance-2', {}), {});
+});
+
+test('a saved draft with settings its model lost is corrected', () => {
+  assert.deepEqual(
+    getCorrections('seedance-2', {
+      aspectRatio: '21:9',
+      outputQuality: '1080p',
+      duration: '12s',
+    }),
+    { aspectRatio: '16:9', outputQuality: '720p', duration: '5s' }
+  );
+});
+
+test('Kling 2.6 settings follow the sound choice and a second frame', () => {
+  assert.deepEqual(getCorrections('kling-2.6', { sound: true }), {
+    outputQuality: '1080p',
+  });
+  assert.deepEqual(getCorrections('kling-2.6', { sound: true }, 2), {
+    outputQuality: '1080p',
+    sound: false,
+  });
+});
+
+test('corrections settle after one pass for every video model', () => {
+  for (const model of getWorkspaceModelsByType('ai-video')) {
+    for (const imageReferenceCount of [0, 1, 2]) {
+      const input = {
+        draftCard: makeVideoDraft({
+          modelId: model.id,
+          aspectRatio: 'adaptive',
+          outputQuality: '4k',
+          duration: '12s',
+          sound: true,
+        }),
+        model,
+        imageReferenceCount,
+        prompt: '',
+      };
+      const draftCard = {
+        ...input.draftCard,
+        ...getDraftSettingCorrections(input),
+      };
+      assert.deepEqual(
+        getDraftSettingCorrections({ ...input, draftCard }),
+        {},
+        `${model.id} with ${imageReferenceCount} images`
+      );
+    }
+  }
 });

@@ -1,12 +1,14 @@
 import {
+  ALL_GENERATION_MODULES,
+  type GenerationModuleSettings,
+} from '@/core/generation-providers/generation-modules';
+import {
   ArrowUp,
   Film,
   ImageIcon,
   ImagePlus,
   Loader2,
-  ScanSearch,
   Sparkles,
-  Video,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -19,6 +21,7 @@ import { BeatCanvasComposerParameterPicker } from '@/components/beatcanvas/beatc
 import { normalizeComposerToken } from '@/components/beatcanvas/beatcanvas-composer-utils';
 import { useCanvasComposerLabels } from '@/components/beatcanvas/use-canvas-composer-labels';
 import type { CanvasGenerationCard } from '@/core/beatcanvas/canvas-types';
+import { getDraftSettingCorrections } from '@/core/beatcanvas/composer';
 import {
   countPromptCharacters,
   getGenerationPromptConstraints,
@@ -26,12 +29,11 @@ import {
 } from '@/core/effects/validation';
 import {
   findWorkspaceModelOption,
-  getWorkspaceAspectRatioOptions,
+  getWorkspaceModelSettingOptions,
   type WorkspaceModelOption,
 } from '@/core/effects/workspace-models';
 import { getModelIconPathByModelId } from '@/core/workspace-lib/model-icons';
 import type { StudioMedia } from '@/core/studio/studio-runtime';
-import type { VideoAnalysisDepth } from '@/core/effects/video-analysis';
 import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
 import { cn } from '@/lib/utils';
 
@@ -43,16 +45,12 @@ export function StudioComposer({
   isBusy,
   promptCharacterLimit,
   takeCount: _takeCount = 0,
-  analysisDepth,
-  analysisFileName,
   onDraftChange,
   onMediaChange,
-  onAnalysisDepthChange,
-  onAnalysisFileSelect,
-  onClearAnalysisFile,
   onGenerate,
   referenceUrls = [],
   onRemoveReference,
+  enabledModules = ALL_GENERATION_MODULES,
 }: {
   draft: CanvasGenerationCard;
   media: StudioMedia;
@@ -61,29 +59,30 @@ export function StudioComposer({
   isBusy: boolean;
   promptCharacterLimit: number;
   takeCount?: number;
-  analysisDepth: VideoAnalysisDepth;
-  analysisFileName: string | null;
   onDraftChange: (next: CanvasGenerationCard) => void;
   onMediaChange: (next: StudioMedia) => void;
-  onAnalysisDepthChange: (next: VideoAnalysisDepth) => void;
-  onAnalysisFileSelect: (file: File) => void;
-  onClearAnalysisFile: () => void;
   onGenerate: () => void;
   referenceUrls?: string[];
   onRemoveReference?: (url: string) => void;
+  enabledModules?: GenerationModuleSettings;
 }) {
   const labels = useCanvasComposerLabels();
   const t = useTranslations('AppShell.studio.analysis');
   const studioT = useTranslations('AppShell.studio');
-  const analysisFileInputRef = useRef<HTMLInputElement | null>(null);
   const parameterPickerRef = useRef<HTMLDivElement | null>(null);
   const [isParameterOpen, setIsParameterOpen] = useState(false);
-  const isAnalysis = media === 'analysis';
   const models = media === 'video' ? videoModels : imageModels;
+  const moduleOffMessage = enabledModules[media]
+    ? ''
+    : studioT(
+        media === 'image'
+          ? 'messages.imageGenerationOff'
+          : 'messages.videoGenerationOff'
+      );
   const selectedModel =
     findWorkspaceModelOption(models, draft.modelId) ?? models[0] ?? null;
   const promptRequired = getGenerationPromptConstraints({
-    modelId: isAnalysis ? 'video-analysis' : selectedModel?.id,
+    modelId: selectedModel?.id,
   }).required;
   const selectedModeOptions = selectedModel?.modeOptions ?? [];
   const selectedVariantOptions = selectedModel?.variantOptions ?? [];
@@ -91,15 +90,21 @@ export function StudioComposer({
   const selectedDurationOptions =
     media === 'video' ? (selectedModel?.supportedDurations ?? []) : [];
   const selectedLanguageOptions = selectedModel?.supportedLanguages ?? [];
-  const selectedAspectRatioOptions = useMemo(
+  const selectedAspectRatioOptions = selectedModel?.supportedAspectRatios ?? [];
+  const {
+    outputQualities: selectedOutputQualities,
+    soundOptions: selectedSoundOptions,
+  } = useMemo(
     () =>
-      getWorkspaceAspectRatioOptions({
+      getWorkspaceModelSettingOptions({
         model: selectedModel,
-        hasImageReferences: referenceUrls.length > 0,
+        sound: draft.sound,
+        imageReferenceCount: referenceUrls.length,
+        prompt: draft.prompt,
       }),
-    [referenceUrls.length, selectedModel]
+    [draft.prompt, draft.sound, referenceUrls.length, selectedModel]
   );
-  const selectedOutputQualities = selectedModel?.supportedOutputQualities ?? [];
+  const selectedSound = draft.sound ?? selectedModel?.defaultSound;
   const selectedCharacterOrientationOptions =
     selectedModel?.characterOrientationOptions ?? [];
   const selectedBackgroundSourceOptions =
@@ -112,6 +117,9 @@ export function StudioComposer({
       ? [normalizeComposerToken(draft.aspectRatio, labels)]
       : []),
     ...(selectedDurationOptions.length > 0 ? [draft.duration] : []),
+    ...(selectedSoundOptions.length > 1
+      ? [selectedSound ? labels.tokenSoundOnLabel : labels.tokenSoundOffLabel]
+      : []),
     ...(selectedModeOptions.length > 1
       ? [normalizeComposerToken(draft.mode, labels)]
       : []),
@@ -124,57 +132,20 @@ export function StudioComposer({
   ];
   const promptCharacterCount = countPromptCharacters(draft.prompt);
   const primaryButtonLabel = isBusy
-    ? isAnalysis
-      ? t('analyzing')
-      : labels.generatingLabel
-    : isAnalysis
-      ? t('analyze')
-      : labels.generateLabel;
-  const analysisModelOptions = [
-    {
-      value: 'standard',
-      label: t('standardModel'),
-      modelId: 'video-analysis-standard',
-    },
-    {
-      value: 'deep',
-      label: t('proModel'),
-      modelId: 'video-analysis-pro',
-    },
-  ].map((option) => ({
-    value: option.value,
-    label: option.label,
-    leading: (
-      <span className="grid size-4 shrink-0 place-items-center rounded-[4px] bg-white/90 ring-1 ring-black/10">
-        <img
-          src={getModelIconPathByModelId(option.modelId) || '/logo.png'}
-          alt=""
-          className="size-3 rounded-[2px]"
-        />
-      </span>
-    ),
-  }));
-
+    ? labels.generatingLabel
+    : labels.generateLabel;
   useEffect(() => {
-    if (
-      isAnalysis ||
-      selectedAspectRatioOptions.length === 0 ||
-      selectedAspectRatioOptions.includes(draft.aspectRatio)
-    ) {
-      return;
-    }
-    onDraftChange({
-      ...draft,
-      aspectRatio:
-        selectedModel?.defaultAspectRatio ?? selectedAspectRatioOptions[0],
+    if (!selectedModel || selectedModel.id !== draft.modelId) return;
+    const corrections = getDraftSettingCorrections({
+      draftCard: draft,
+      model: selectedModel,
+      imageReferenceCount: referenceUrls.length,
+      prompt: draft.prompt,
     });
-  }, [
-    draft,
-    isAnalysis,
-    onDraftChange,
-    selectedAspectRatioOptions,
-    selectedModel?.defaultAspectRatio,
-  ]);
+    if (Object.keys(corrections).length > 0) {
+      onDraftChange({ ...draft, ...corrections });
+    }
+  }, [draft, onDraftChange, referenceUrls.length, selectedModel]);
 
   return (
     <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#09090a] via-[#09090a]/96 to-transparent px-3 pb-3 pt-12 sm:px-6 sm:pb-5 sm:pt-14">
@@ -199,33 +170,20 @@ export function StudioComposer({
             ))}
           </div>
         ) : null}
+        {moduleOffMessage ? (
+          <p role="status" className="mb-2 text-[12px] text-[var(--beatcanvas-warning)]">
+            {moduleOffMessage}
+          </p>
+        ) : null}
         <div className="relative">
           <button
             type="button"
-            aria-label={isAnalysis ? t('uploadVideo') : labels.uploadImageLabel}
-            title={isAnalysis ? t('uploadVideo') : t('referenceUploadSoon')}
-            onClick={() => {
-              if (isAnalysis) analysisFileInputRef.current?.click();
-            }}
+            aria-label={labels.uploadImageLabel}
+            title={t('referenceUploadSoon')}
             className="absolute left-0 top-0 z-10 flex size-9 rotate-[-5deg] items-center justify-center rounded-[10px] border border-dashed border-white/[0.13] bg-white/[0.03] text-[var(--beat-text-2)] shadow-[0_8px_20px_rgba(0,0,0,0.24)] transition hover:border-white/25 hover:bg-white/[0.06]"
           >
-            {isAnalysis ? (
-              <Video className="size-3.5" />
-            ) : (
-              <ImagePlus className="size-3.5" />
-            )}
+            <ImagePlus className="size-3.5" />
           </button>
-          <input
-            ref={analysisFileInputRef}
-            type="file"
-            accept=".mp4,.mov,video/mp4,video/quicktime"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) onAnalysisFileSelect(file);
-              event.currentTarget.value = '';
-            }}
-          />
           <textarea
             value={draft.prompt}
             onChange={(event) =>
@@ -238,9 +196,7 @@ export function StudioComposer({
               })
             }
             placeholder={
-              isAnalysis
-                ? t('promptPlaceholder')
-                : media === 'video'
+              media === 'video'
                 ? labels.videoPromptPlaceholder
                 : labels.imagePromptPlaceholder
             }
@@ -270,44 +226,16 @@ export function StudioComposer({
                     <Film className="size-3.5 shrink-0 text-[var(--beat-text-2)]" />
                   ),
                 },
-                {
-                  value: 'analysis',
-                  label: t('modeLabel'),
-                  leading: (
-                    <ScanSearch className="size-3.5 shrink-0 text-[var(--beat-text-2)]" />
-                  ),
-                },
-              ]}
+              ].filter(
+                (option) =>
+                  option.value === media ||
+                  enabledModules[option.value === 'video' ? 'video' : 'image']
+              )}
               onChange={(type) =>
-                onMediaChange(
-                  type === 'analysis' ? 'analysis' : type === 'video' ? 'video' : 'image'
-                )
+                onMediaChange(type === 'video' ? 'video' : 'image')
               }
             />
 
-            {isAnalysis ? (
-              <>
-                <WorkspaceSelect
-                  ariaLabel={t('modelLabel')}
-                  triggerClassName="w-fit max-w-full"
-                  value={analysisDepth}
-                  options={analysisModelOptions}
-                  onChange={(value) =>
-                    onAnalysisDepthChange(value === 'deep' ? 'deep' : 'standard')
-                  }
-                />
-                {analysisFileName ? (
-                  <button
-                    type="button"
-                    onClick={onClearAnalysisFile}
-                    className="max-w-[220px] truncate rounded-full border border-white/[0.09] bg-white/[0.035] px-2.5 py-1 text-[11px] text-[var(--beat-text-2)]"
-                    title={t('removeVideo')}
-                  >
-                    {analysisFileName}
-                  </button>
-                ) : null}
-              </>
-            ) : (
             <WorkspaceSelect
               ariaLabel={studioT('messages.modelPickerLabel')}
               triggerClassName="w-fit max-w-full"
@@ -330,9 +258,8 @@ export function StudioComposer({
                 <Sparkles className="size-3.5 shrink-0 text-[var(--beat-text-2)]" />
               }
             />
-            )}
 
-            {!isAnalysis && visibleParameterSummaryTokens.length > 0 ? (
+            {visibleParameterSummaryTokens.length > 0 ? (
               <BeatCanvasComposerParameterPicker
                 activeDraftCard={draft}
                 containerRef={parameterPickerRef}
@@ -364,6 +291,9 @@ export function StudioComposer({
                 onDraftQualityChange={(_draftId, quality) =>
                   onDraftChange({ ...draft, quality })
                 }
+                onDraftSoundChange={(_draftId, sound) =>
+                  onDraftChange({ ...draft, sound })
+                }
                 onDraftVariantChange={(_draftId, variant) =>
                   onDraftChange({ ...draft, variant })
                 }
@@ -381,6 +311,8 @@ export function StudioComposer({
                 selectedModeOptions={selectedModeOptions}
                 selectedOutputQualities={selectedOutputQualities}
                 selectedQualityOptions={selectedQualityOptions}
+                selectedSound={selectedSound}
+                selectedSoundOptions={selectedSoundOptions}
                 selectedVariantOptions={selectedVariantOptions}
                 visibleParameterSummaryTokens={visibleParameterSummaryTokens}
               />
@@ -405,7 +337,8 @@ export function StudioComposer({
                 isBusy ||
                 (promptRequired && !draft.prompt.trim()) ||
                 (selectedModel?.requiresImageInput && referenceUrls.length === 0) ||
-                (isAnalysis ? !analysisFileName : !selectedModel)
+                !selectedModel ||
+                Boolean(moduleOffMessage)
               }
               className={cn(
                 composerGenerateButtonClassName,

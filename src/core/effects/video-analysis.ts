@@ -1,9 +1,11 @@
+/**
+ * No provider model analyses video, so new requests are refused. These ids and
+ * readers keep the reports in saved projects and history readable.
+ */
 export const VIDEO_ANALYSIS_EFFECT_ID = 1001;
 export const VIDEO_ANALYSIS_MODEL_ID = 'video-analysis';
-export const VIDEO_ANALYSIS_PROMPT_MAX_CHARS = 12_000;
-export const VIDEO_ANALYSIS_DEFAULT_OUTPUT_TOKENS = 2048;
-export const VIDEO_ANALYSIS_MIN_OUTPUT_TOKENS = 256;
-export const VIDEO_ANALYSIS_MAX_OUTPUT_TOKENS = 8192;
+export const VIDEO_ANALYSIS_UNAVAILABLE_MESSAGE =
+  'Video analysis is not available with the current generation provider.';
 
 export type VideoAnalysisDepth = 'standard' | 'deep';
 

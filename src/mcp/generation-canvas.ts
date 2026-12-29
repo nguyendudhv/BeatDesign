@@ -12,6 +12,11 @@ import {
 } from '@/core/commands/generation-contract';
 import type { CanvasOperation } from '@/core/commands/canvas-commands';
 import { resolveWorkspaceEffectProviderModelVariant } from '@/core/effects/effect-registry';
+import {
+  VIDEO_ANALYSIS_MODEL_ID,
+  VIDEO_ANALYSIS_UNAVAILABLE_MESSAGE,
+} from '@/core/effects/video-analysis';
+import { getCanonicalWorkspaceModelId } from '@/core/effects/workspace-models';
 import type { GenerationModelDescriptor } from '@/core/generation-providers';
 
 type GenerationSubmitInput = Omit<
@@ -40,6 +45,19 @@ export function runCanvasGenerationSubmissionOnce<T>({
   });
   inFlightCanvasGenerationSubmissions.set(key, pending);
   return pending;
+}
+
+/** Raised before anything is placed on Canvas, so a refused request leaves no output card. */
+export function assertGenerationIsOffered({
+  mode,
+  modelId,
+}: {
+  mode: string;
+  modelId: string;
+}) {
+  if (mode === 'analysis' || modelId === VIDEO_ANALYSIS_MODEL_ID) {
+    throw new Error(VIDEO_ANALYSIS_UNAVAILABLE_MESSAGE);
+  }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -76,6 +94,7 @@ function buildReviewedParameters({
   setIfSupported('wmDuration', card.duration);
   setIfSupported('wmOutputQuality', card.outputQuality);
   setIfSupported('quality', card.quality);
+  setIfSupported('wmSound', card.sound);
   setIfSupported('size', card.quality);
   setIfSupported('mode', card.mode);
   setIfSupported('language', card.language);
@@ -88,7 +107,6 @@ function buildReviewedParameters({
       variant: card.variant,
     })
   );
-  setIfSupported('analysis_depth', card.analysisDepth ?? 'standard');
 
   for (const [field, value] of Object.entries(descriptor.defaultParameters)) {
     if (hasSchemaField(schema, field) && reviewed[field] === undefined) {
@@ -167,10 +185,12 @@ export function prepareCanvasGenerationSubmission({
   }
 
   const reviewedMode = getCanvasGenerationMode(sourceCard);
+  const reviewedModelId = getCanonicalWorkspaceModelId(sourceCard.modelId);
+  assertGenerationIsOffered({ mode: reviewedMode, modelId: reviewedModelId });
   if (submitted.mode !== reviewedMode) {
     throw new Error('Generation mode does not match the reviewed Canvas node.');
   }
-  if (submitted.modelId !== sourceCard.modelId) {
+  if (getCanonicalWorkspaceModelId(submitted.modelId) !== reviewedModelId) {
     throw new Error(
       'Generation model does not match the reviewed Canvas node.'
     );
@@ -181,7 +201,7 @@ export function prepareCanvasGenerationSubmission({
     );
   }
   if (
-    descriptor.id !== sourceCard.modelId ||
+    descriptor.id !== reviewedModelId ||
     descriptor.kind !== reviewedMode
   ) {
     throw new Error(
@@ -262,6 +282,7 @@ export function prepareCanvasGenerationSubmission({
       mode: sourceCard.mode,
       variant: sourceCard.variant,
       quality: sourceCard.quality,
+      sound: sourceCard.sound,
       characterOrientation: sourceCard.characterOrientation,
       backgroundSource: sourceCard.backgroundSource,
       resultText: sourceCard.resultText ?? null,
@@ -277,7 +298,7 @@ export function prepareCanvasGenerationSubmission({
       sourceSurface: 'canvas' as const,
       sourceCardId: sourceCard.id,
       mode: reviewedMode,
-      modelId: sourceCard.modelId,
+      modelId: reviewedModelId,
       prompt: sourceCard.prompt,
       references,
       ...(textContext.textReferences.length

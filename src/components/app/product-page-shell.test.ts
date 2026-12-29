@@ -46,16 +46,17 @@ test('workspace header keeps mode switching, shared assets, and API configuratio
   assert.doesNotMatch(shellSource, /getUserInitial/);
 });
 
-test('API configuration presets the BeatAPI endpoint and saves key + host', () => {
+test('API configuration presets the Genway endpoint and saves key + storage mode', () => {
   assert.match(apiConfigSource, /getBeatCanvasProviderPublicConfig/);
-  assert.match(apiConfigSource, /DEFAULT_BEATAPI_BASE_URL/);
-  assert.match(apiConfigSource, /\/api\/config\/beatapi/);
+  assert.match(apiConfigSource, /DEFAULT_GENWAY_BASE_URL/);
+  assert.match(apiConfigSource, /\/api\/config\/genway/);
   assert.match(apiConfigSource, /\/api\/config\/storage/);
-  assert.match(apiConfigSource, /'beatapi' \| 's3'/);
+  assert.match(apiConfigSource, /'genway' \| 's3'/);
   assert.match(apiConfigSource, /apiGet<StorageConfigState>\('\/api\/config\/storage'\)/);
   assert.match(apiConfigSource, /apiPost\('\/api\/config\/storage'/);
-  assert.match(apiConfigSource, /https:\/\/beatapi\.io\/dashboard\/apikeys/);
+  assert.match(apiConfigSource, /https:\/\/console\.genway\.io\/api/);
   assert.doesNotMatch(apiConfigSource, /apiJson(?:Get|Post).*\/api\/config\/storage/);
+  assert.doesNotMatch(apiConfigSource, /beatapi/i);
 });
 
 test('API configuration exposes persisted connection state without revealing the key', () => {
@@ -69,5 +70,5 @@ test('API configuration exposes persisted connection state without revealing the
   assert.doesNotMatch(apiConfigSource, /changeKey/);
   assert.match(apiConfigSource, /configured && !editing/);
   assert.match(apiConfigSource, /configuredKeyMask/);
-  assert.doesNotMatch(apiConfigSource, /type="text"[\s\S]{0,120}id="beatapi-key"/);
+  assert.doesNotMatch(apiConfigSource, /type="text"[\s\S]{0,120}id="genway-key"/);
 });

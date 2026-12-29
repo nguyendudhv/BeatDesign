@@ -55,6 +55,8 @@ type CanvasCardBase = {
   mode: WorkspaceModelMode;
   variant: WorkspaceModelVariant;
   quality: WorkspaceQualityOption;
+  /** Absent for models without a sound choice. */
+  sound?: boolean;
   characterOrientation?: WorkspaceCharacterOrientation;
   backgroundSource?: WorkspaceBackgroundSource;
   sourceGenerationId: string | null;
@@ -87,6 +89,7 @@ export type CanvasGenerationSnapshot = Pick<
   | 'mode'
   | 'variant'
   | 'quality'
+  | 'sound'
   | 'characterOrientation'
   | 'backgroundSource'
   | 'resultText'

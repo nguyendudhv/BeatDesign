@@ -72,6 +72,10 @@ test('adds one canonical first-frame directive without rewriting the creative pr
     'Use @Image1 as the first frame while the camera moves forward.'
   );
   assert.equal(
+    ensureCanvasFirstFramePromptDirective('Use @Image1 as first frame.'),
+    'Use @Image1 as first frame.'
+  );
+  assert.equal(
     ensureCanvasFirstFramePromptDirective('将 @Image1 作为首帧，继续镜头。'),
     `${CANONICAL_FIRST_FRAME_PROMPT_DIRECTIVE}\n\n将 @Image1 作为首帧，继续镜头。`
   );

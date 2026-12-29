@@ -24,6 +24,7 @@ export const getDraftDefaultsFromModel = (
   mode: model?.defaultMode ?? 'quality',
   variant: model?.defaultVariant ?? 'standard',
   quality: model?.defaultQuality ?? 'standard',
+  sound: model?.defaultSound,
   characterOrientation: model?.defaultCharacterOrientation,
   backgroundSource: model?.defaultBackgroundSource,
 });

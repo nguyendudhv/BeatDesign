@@ -1,29 +1,14 @@
-import { isPublicHttpMediaUrl } from '@/core/effects/beatapi-media-url';
+import { isTrustedMediaUrl } from '@/core/effects/provider-media-url';
 
 export type GenerationReferenceAssetDelivery = {
   publicUrl: string;
-  source: string;
-  metadata: unknown;
 };
 
-export const getProviderGenerationAssetUrl = (
-  asset: GenerationReferenceAssetDelivery
-) => {
-  if (
-    asset.source !== 'provider' ||
-    !asset.metadata ||
-    typeof asset.metadata !== 'object'
-  ) {
-    return null;
-  }
-  const providerUrl = (asset.metadata as Record<string, unknown>).providerUrl;
-  return typeof providerUrl === 'string' && isPublicHttpMediaUrl(providerUrl)
-    ? providerUrl
-    : null;
-};
-
+/**
+ * Assets stored in the project are always sent from disk. A provider URL kept in
+ * their metadata is not a substitute: provider outputs are deleted after the
+ * provider's retention period while the local file stays.
+ */
 export const needsManagedGenerationReferenceUpload = (
   asset: GenerationReferenceAssetDelivery
-) =>
-  !isPublicHttpMediaUrl(asset.publicUrl) &&
-  !getProviderGenerationAssetUrl(asset);
+) => !isTrustedMediaUrl(asset.publicUrl);

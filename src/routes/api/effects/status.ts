@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { getGenerationById } from '@/core/effects/record-generation';
+import { getUnavailableProviderError } from '@/core/effects/generation-sync';
 import { startBackendPollingForGeneration } from '@/core/effects/server-poller';
 
 async function GET({ request }: { request: Request }) {
@@ -12,6 +13,10 @@ async function GET({ request }: { request: Request }) {
     const generation = await getGenerationById({ id: wmTaskId });
     if (!generation) return Response.json({ error: 'Task not found' }, { status: 404 });
     if (generation.status === 'pending' || generation.status === 'processing') {
+      const unavailableError = await getUnavailableProviderError(generation);
+      if (unavailableError) {
+        return Response.json({ error: unavailableError }, { status: 410 });
+      }
       startBackendPollingForGeneration({ wmTaskId, effectId: generation.effectId });
     }
     return Response.json({

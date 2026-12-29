@@ -4,9 +4,6 @@ import {
 } from '@/core/effects/effect-registry';
 import { getRegisteredEffectById } from '@/core/effects/registered-effects';
 import { getWorkspaceMediaSchema } from '@/core/effects/workspace-media';
-import {
-  VIDEO_ANALYSIS_MODEL_ID,
-} from '@/core/effects/video-analysis';
 
 import {
   getActiveGenerationProvider,
@@ -22,6 +19,7 @@ const defaultsFromEntry = (entry: WorkspaceEffectRegistryEntry) => ({
     ? { wmOutputQuality: entry.defaultOutputQuality }
     : {}),
   ...(entry.defaultQuality ? { quality: entry.defaultQuality } : {}),
+  ...(entry.defaultSound === undefined ? {} : { wmSound: entry.defaultSound }),
   ...(entry.defaultMode ? { mode: entry.defaultMode } : {}),
   ...(entry.defaultLanguage ? { language: entry.defaultLanguage } : {}),
   ...(entry.defaultCharacterOrientation
@@ -49,27 +47,6 @@ export function listGenerationModelDescriptors(): GenerationModelDescriptor[] {
     if (binding.retired) return [];
     const effect = getRegisteredEffectById(binding.effectId);
     if (!effect) return [];
-    if (binding.modelId === VIDEO_ANALYSIS_MODEL_ID) {
-      return [
-        {
-          id: VIDEO_ANALYSIS_MODEL_ID,
-          name: 'Video Analysis',
-          providerId: provider.id,
-          kind: 'analysis' as const,
-          available: true,
-          parameterSchema: effect.inputSchema,
-          defaultParameters: {
-            analysis_depth: 'standard',
-            max_output_tokens: 2048,
-          },
-          referenceSchema: {
-            image: { min: 0, max: 0 },
-            video: { min: 1, max: 1 },
-            audio: { min: 0, max: 0 },
-          },
-        },
-      ];
-    }
     const entry = getWorkspaceEffectRegistryEntry(binding.modelId);
     if (!entry) return [];
     return [
@@ -87,7 +64,12 @@ export function listGenerationModelDescriptors(): GenerationModelDescriptor[] {
   });
 }
 
-export function getGenerationModelDescriptor(modelId: string) {
+/** Callers may name a model by an alias, such as the provider's own key. */
+const resolveModelId = (modelId: string) =>
+  getWorkspaceEffectRegistryEntry(modelId)?.id ?? modelId;
+
+export function getGenerationModelDescriptor(requestedModelId: string) {
+  const modelId = resolveModelId(requestedModelId);
   return (
     listGenerationModelDescriptors().find((model) => model.id === modelId) ??
     null
@@ -95,13 +77,14 @@ export function getGenerationModelDescriptor(modelId: string) {
 }
 
 export function validateGenerationModelInput({
-  modelId,
+  modelId: requestedModelId,
   input,
 }: {
   modelId: string;
   input: Record<string, unknown>;
 }) {
   const provider = getActiveGenerationProvider();
+  const modelId = resolveModelId(requestedModelId);
   const binding = getGenerationModelBinding({ modelId, providerId: provider.id });
   if (!binding || binding.retired) throw new Error(`Model ${modelId} is not available from ${provider.label}.`);
   const effect = getRegisteredEffectById(binding.effectId);

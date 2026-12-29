@@ -15,6 +15,7 @@ import {
   getGenerationUploadIntentSourceContext,
 } from '@/core/effects/generation-upload-intent';
 import { submitEffectGeneration } from '@/core/effects/submit-generation';
+import { getCanonicalWorkspaceModelId } from '@/core/effects/workspace-models';
 import { resolveLocalProjectAssetPath } from '@/core/projects/local-project-assets';
 import {
   getProjectAssetById,
@@ -32,6 +33,12 @@ import {
   validateGenerationPrompt,
 } from '@/core/effects/validation';
 
+import type { GenerationReferenceFile } from './contracts';
+import {
+  getGenerationModelOffMessage,
+  getGenerationModuleOffMessage,
+} from './generation-modules';
+import { readGenerationModules } from './generation-modules-store';
 import {
   getGenerationModelDescriptor,
   validateGenerationModelInput,
@@ -40,10 +47,7 @@ import {
   getActiveGenerationProvider,
   getGenerationModelBinding,
 } from './registry';
-import {
-  getProviderGenerationAssetUrl,
-  needsManagedGenerationReferenceUpload,
-} from './reference-delivery';
+import { needsManagedGenerationReferenceUpload } from './reference-delivery';
 
 const getReferenceContentType = (asset: {
   type: 'image' | 'video' | 'audio';
@@ -84,10 +88,6 @@ async function prepareGenerationReferences({
     needsManagedGenerationReferenceUpload
   );
   const deliveryUrls = new Map<string, string>();
-  for (const asset of assets.values()) {
-    const providerUrl = getProviderGenerationAssetUrl(asset);
-    if (providerUrl) deliveryUrls.set(asset.id, providerUrl);
-  }
   for (const asset of localAssets) {
     if (asset.storageProvider !== 'local') {
       throw new Error(
@@ -159,6 +159,20 @@ async function prepareGenerationReferences({
 export async function preflightAssetFirstGeneration(source: unknown) {
   let generation = normalizeAssetFirstGenerationRequest(source);
   const reviewedSourceGeneration = generation;
+  if (generation.mode === 'image' || generation.mode === 'video') {
+    const modules = await readGenerationModules();
+    if (!modules[generation.mode]) {
+      throw new Error(getGenerationModuleOffMessage(generation.mode));
+    }
+    const modelId = getCanonicalWorkspaceModelId(generation.modelId);
+    if (modules.disabledModels.includes(modelId)) {
+      throw new Error(
+        getGenerationModelOffMessage(
+          getGenerationModelDescriptor(modelId)?.name ?? modelId
+        )
+      );
+    }
+  }
   const sourceContext = generation.sourceCardId
     ? await assertCanvasGenerationSource(
         generation.projectId,
@@ -237,14 +251,22 @@ export async function preflightAssetFirstGeneration(source: unknown) {
     (asset) => asset && needsManagedGenerationReferenceUpload(asset)
   ).length;
   const validationUrls: string[] = [];
+  const referenceFiles: GenerationReferenceFile[] = [];
   for (const [assetId, asset] of uniqueAssets) {
     if (!asset)
       throw new Error(`Asset ${assetId} does not belong to this project.`);
+    let sizeBytes: number | null = asset.sizeBytes;
     if (needsManagedGenerationReferenceUpload(asset)) {
       if (asset.storageProvider !== 'local') throw new Error(`Asset ${assetId} is unavailable.`);
       const file = await stat(resolveLocalProjectAssetPath({ objectKey: asset.objectKey }));
       if (!file.isFile()) throw new Error(`Local file for asset ${assetId} is unavailable.`);
+      sizeBytes = file.size;
     }
+    referenceFiles.push({
+      filename: asset.filename || asset.id,
+      mimeType: getReferenceContentType(asset),
+      sizeBytes,
+    });
   }
   // Validation uses inert URLs; no file leaves the workspace during preflight.
   const validationRequest = {
@@ -258,7 +280,8 @@ export async function preflightAssetFirstGeneration(source: unknown) {
     }),
   };
   const input = await compileAssetFirstGenerationInput({ generation: validationRequest, generationIntentId: '', authorizedDeliveryUrls: validationUrls });
-  validateGenerationModelInput({ modelId: generation.modelId, input });
+  const { effect } = validateGenerationModelInput({ modelId: generation.modelId, input });
+  for (const file of referenceFiles) provider.validateReferenceFile?.(effect, file);
   await provider.assertConfigured?.();
   return {
     generation,
@@ -387,11 +410,15 @@ export async function submitAssetFirstGeneration({
       for (const assetId of new Set(
         generation.references.map((reference) => reference.assetId)
       )) {
+        // The job is already running and paid for; a missing history link must
+        // not report it as a failed submission.
         await linkGenerationAsset({
           generationId,
           assetId,
           role: 'input',
-        });
+        }).catch((cause) =>
+          console.error('generation input link failed:', cause)
+        );
       }
     }
     return result;

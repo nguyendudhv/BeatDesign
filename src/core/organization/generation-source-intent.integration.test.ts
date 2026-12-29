@@ -61,7 +61,7 @@ test('stale Canvas precheck and omission of source identity reject before provid
     ...buildTextCard({ id: 'source', name: 'Synthetic draft' }),
     kind: 'generation',
     type: 'image',
-    modelId: 'nano-banana',
+    modelId: 'nano-banana-pro',
     prompt: 'Synthetic fixture',
   } as CanvasCard;
   const document = { ...createEmptyProjectSnapshot(), cards: [card] };

@@ -1,163 +1,189 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { GENWAY_MODELS } from '@/core/generation-providers/genway-models';
+
 import {
   findWorkspaceModelOption,
   getCanonicalWorkspaceModelId,
   getDefaultSelectableWorkspaceModel,
-  getWorkspaceAspectRatioOptions,
   getWorkspaceModelsByType,
+  getWorkspaceModelSettingOptions,
 } from './workspace-models';
 
-test('workspace exposes the official BeatAPI image and video catalog', () => {
-  const imageIds = getWorkspaceModelsByType('ai-image').map((model) => model.id);
-  const videoIds = getWorkspaceModelsByType('ai-video').map((model) => model.id);
+const allModels = () => [
+  ...getWorkspaceModelsByType('ai-image'),
+  ...getWorkspaceModelsByType('ai-video'),
+];
 
-  assert.deepEqual(imageIds, [
-    'nano-banana-pro',
-    'nano-banana-2',
-    'nano-banana-2.1',
-    'nano-banana-2-lite',
-    'nano-banana',
-    'gpt-image-2',
-    'gpt-image-2.5-flare',
-    'gpt-image-2.5-sunburst',
-    'seedream-5-pro',
-    'seedream-5-lite',
-    'qwen-image-2.1',
-    'grok-imagine-image-2.0',
-  ]);
-  assert.deepEqual(videoIds, [
-    'seedance-2',
-    'seedance-2-fast',
-    'seedance-2-mini',
-    'seedance-2.5',
-    'minimax-h3',
-    'minimax-h3-fast',
-    'minimax-h3-normal',
-    'wan-3.0',
-    'wan-3.0-prime',
-    'minimax-h3-max',
-    'minimax-h3-max-turbo',
-    'veo-3.1',
-    'kling-3',
-    'kling-v4',
-    'grok-imagine-video-1.5',
-  ]);
-  assert.equal(videoIds.includes('wan27'), false);
-  assert.equal(imageIds.includes('nano-banana-2'), true);
-  assert.equal(imageIds.includes('nano-banana-2-lite'), true);
+const getModel = (id: string) => {
+  const model = findWorkspaceModelOption(allModels(), id);
+  assert.ok(model, id);
+  return model;
+};
+
+const getOptions = (
+  modelId: string,
+  input: { sound?: boolean; images?: number; prompt?: string } = {}
+) =>
+  getWorkspaceModelSettingOptions({
+    model: getModel(modelId),
+    sound: input.sound,
+    imageReferenceCount: input.images ?? 0,
+    prompt: input.prompt ?? 'A paper boat',
+  });
+
+test('the workspace offers exactly the Genway models', () => {
+  for (const [type, kind] of [
+    ['ai-image', 'image'],
+    ['ai-video', 'video'],
+  ] as const) {
+    assert.deepEqual(
+      getWorkspaceModelsByType(type)
+        .map((model) => model.id)
+        .sort(),
+      GENWAY_MODELS.filter((model) => model.kind === kind)
+        .map((model) => model.modelId)
+        .sort()
+    );
+  }
 });
 
-test('legacy canvas model ids resolve to official BeatAPI slugs', () => {
-  const imageModels = getWorkspaceModelsByType('ai-image');
-  const videoModels = getWorkspaceModelsByType('ai-video');
-
-  assert.equal(getCanonicalWorkspaceModelId('nanobananapro'), 'nano-banana-pro');
-  assert.equal(getCanonicalWorkspaceModelId('nanobanana2'), 'nano-banana-2');
-  assert.equal(
-    getCanonicalWorkspaceModelId('nanobanana2lite'),
-    'nano-banana-2-lite'
-  );
-  assert.equal(getCanonicalWorkspaceModelId('seedance20'), 'seedance-2');
-  assert.equal(getCanonicalWorkspaceModelId('seedance20fast'), 'seedance-2-fast');
-  assert.equal(getCanonicalWorkspaceModelId('seedance20mini'), 'seedance-2-mini');
-  assert.equal(getCanonicalWorkspaceModelId('veo31'), 'veo-3.1');
-  assert.equal(getCanonicalWorkspaceModelId('veo31-lite'), 'veo-3.1');
-  assert.equal(getCanonicalWorkspaceModelId('kling30'), 'kling-3');
-  assert.equal(
-    getCanonicalWorkspaceModelId('kling26motioncontrol'),
-    'kling-2.6-motion-control'
-  );
-  assert.equal(
-    getCanonicalWorkspaceModelId('kling30motioncontrol'),
-    'kling-3-motion-control'
-  );
-  assert.equal(
-    findWorkspaceModelOption(imageModels, 'nanobananapro')?.id,
-    'nano-banana-pro'
-  );
-  assert.equal(
-    findWorkspaceModelOption(videoModels, 'seedance20')?.id,
-    'seedance-2'
-  );
+test('Genway keys and earlier canvas ids resolve to the workspace model id', () => {
+  for (const model of GENWAY_MODELS) {
+    assert.equal(getCanonicalWorkspaceModelId(model.genwayKey), model.modelId);
+    assert.equal(getModel(model.genwayKey).id, model.modelId);
+  }
+  for (const [alias, id] of [
+    ['nanobananapro', 'nano-banana-pro'],
+    ['nanobanana2', 'nano-banana-2'],
+    ['nanobanana2lite', 'nano-banana-2-lite'],
+    ['seedance20', 'seedance-2'],
+    ['seedance20fast', 'seedance-2-fast'],
+    ['seedance20mini', 'seedance-2-mini'],
+    ['kling30', 'kling-3'],
+    ['kling26motioncontrol', 'kling-2.6-motion-control'],
+    ['kling30motioncontrol', 'kling-3-motion-control'],
+  ] as const) {
+    assert.equal(getCanonicalWorkspaceModelId(alias), id);
+  }
 });
 
-test('retired Motion Control models are not selectable', () => {
-  const models = getWorkspaceModelsByType('ai-video');
-  assert.equal(findWorkspaceModelOption(models, 'kling-2.6-motion-control'), null);
-  assert.equal(findWorkspaceModelOption(models, 'kling-3-motion-control'), null);
+test('a removed model never resolves to an offered one', () => {
+  for (const id of ['veo-3.1', 'veo31', 'gpt-image-2', 'wan-3.0', 'nano-banana']) {
+    assert.equal(findWorkspaceModelOption(allModels(), id), null, id);
+  }
 });
 
-test('BeatAPI-backed models are the default image and video canvas choices', () => {
+test('the default image and video models are offered', () => {
   assert.equal(
     getDefaultSelectableWorkspaceModel('ai-image')?.id,
     'nano-banana-pro'
   );
-  assert.equal(
-    getDefaultSelectableWorkspaceModel('ai-video')?.id,
-    'seedance-2'
-  );
+  assert.equal(getDefaultSelectableWorkspaceModel('ai-video')?.id, 'seedance-2');
 });
 
-test('Veo 3.1 exposes Lite, Fast, and Quality as composer modes', () => {
-  const veo = findWorkspaceModelOption(
-    getWorkspaceModelsByType('ai-video'),
-    'veo-3.1'
-  );
-
-  assert.equal(veo?.defaultMode, 'quality');
-  assert.deepEqual(veo?.modeOptions, ['quality', 'fast', 'lite']);
-  assert.deepEqual(veo?.supportedOutputQualities, ['720p', '1080p', '4k']);
+test('every default is one of the options of its model', () => {
+  for (const model of allModels()) {
+    for (const [fallback, options] of [
+      [model.defaultAspectRatio, model.supportedAspectRatios],
+      [model.defaultDuration, model.supportedDurations],
+      [model.defaultOutputQuality, model.supportedOutputQualities],
+      [model.defaultQuality, model.qualityOptions],
+      [model.defaultCharacterOrientation, model.characterOrientationOptions],
+    ] as const) {
+      assert.equal(
+        fallback !== undefined,
+        options !== undefined,
+        `${model.id} has a default without options, or options without a default`
+      );
+      if (fallback) {
+        assert.ok(
+          (options as readonly string[]).includes(fallback),
+          `${model.id}: ${fallback}`
+        );
+      }
+    }
+  }
 });
 
-test('Composer metadata matches BeatAPI H3 and Seedance 2.5 contracts', () => {
-  const videoModels = getWorkspaceModelsByType('ai-video');
-  const h3 = findWorkspaceModelOption(videoModels, 'minimax-h3');
-  const seedance25 = findWorkspaceModelOption(videoModels, 'seedance-2.5');
+test('option pickers list the values Genway documents', () => {
+  const pick = (id: string) => {
+    const model = getModel(id);
+    return {
+      aspect: model.supportedAspectRatios,
+      resolution: model.supportedOutputQualities,
+      duration: model.supportedDurations,
+      quality: model.qualityOptions,
+      sound: model.defaultSound,
+    };
+  };
 
-  assert.equal(h3?.defaultAspectRatio, '16:9');
-  assert.equal(h3?.maxReferenceImages, 9);
-  assert.equal(seedance25?.maxReferenceImages, 30);
-  assert.equal(seedance25?.maxSourceVideos, 10);
-  assert.equal(seedance25?.maxReferenceAudios, 10);
+  assert.deepEqual(pick('grok-imagine-image-2.0'), {
+    aspect: ['auto', '1:1', '16:9', '9:16', '4:3'],
+    resolution: ['1k', '2k'],
+    duration: undefined,
+    quality: ['auto', 'low', 'medium'],
+    sound: undefined,
+  });
+  assert.deepEqual(pick('seedream-5-lite').resolution, ['2k', '3k', '4k']);
+  assert.deepEqual(pick('kling-v4'), {
+    aspect: ['16:9', '9:16', '1:1'],
+    resolution: ['720p', '1080p'],
+    duration: ['3s', '5s', '10s'],
+    quality: undefined,
+    sound: undefined,
+  });
+  assert.deepEqual(pick('grok-imagine-video-1.5'), {
+    aspect: ['16:9', '9:16', '1:1'],
+    resolution: ['480p', '720p', '1080p'],
+    duration: ['5s', '6s', '8s', '10s', '12s', '15s'],
+    quality: undefined,
+    sound: true,
+  });
+  assert.deepEqual(pick('veo-3.1-lite').duration, ['8s']);
+  assert.equal(pick('muse-video').duration?.length, 27);
 });
 
-test('Grok Composer metadata matches the public BeatAPI contracts', () => {
-  const image = findWorkspaceModelOption(
-    getWorkspaceModelsByType('ai-image'),
-    'grok-imagine-image-2.0'
-  );
-  const video = findWorkspaceModelOption(
-    getWorkspaceModelsByType('ai-video'),
-    'grok-imagine-video-1.5'
-  );
-
-  assert.equal(image?.id, 'grok-imagine-image-2.0');
-  assert.equal('effectId' in image!, false);
-  assert.equal(image?.maxReferenceImages, 5);
+test('Kling 2.6 offers sound and resolution only in accepted combinations', () => {
+  assert.deepEqual(getOptions('kling-2.6'), {
+    outputQualities: ['720p', '1080p'],
+    soundOptions: [true, false],
+  });
   assert.deepEqual(
-    getWorkspaceAspectRatioOptions({
-      model: image,
-      hasImageReferences: false,
-    }),
-    ['1:1', '2:3', '3:2', '16:9', '9:16']
+    getOptions('kling-2.6', { sound: true }).outputQualities,
+    ['1080p']
   );
-  assert.deepEqual(
-    getWorkspaceAspectRatioOptions({
-      model: image,
-      hasImageReferences: true,
-    }),
-    ['1:1', '2:3', '3:2', '16:9', '9:16', 'auto']
-  );
-  assert.equal(video?.id, 'grok-imagine-video-1.5');
-  assert.equal(video?.defaultDuration, '8s');
-  assert.equal(video?.supportedDurations?.length, 15);
-  assert.deepEqual(video?.supportedOutputQualities, [
+  assert.deepEqual(getOptions('kling-2.6', { images: 2 }), {
+    outputQualities: ['1080p'],
+    soundOptions: [false],
+  });
+});
+
+test('Grok video offers 1080p only for text or a lone first frame', () => {
+  const resolutions = (images: number, prompt?: string) =>
+    getOptions('grok-imagine-video-1.5', { images, prompt }).outputQualities;
+
+  assert.deepEqual(resolutions(0), ['480p', '720p', '1080p']);
+  assert.deepEqual(resolutions(1), ['480p', '720p']);
+  for (const prompt of [
+    'Use @Image1 as the first frame.',
+    '@image1 as first frame, slow pan',
+  ]) {
+    assert.deepEqual(resolutions(1, prompt), ['480p', '720p', '1080p']);
+  }
+  assert.deepEqual(resolutions(2, 'Use @Image1 as the first frame.'), [
     '480p',
     '720p',
-    '1080p',
   ]);
-  assert.equal(video?.maxReferenceImages, 7);
-  assert.equal(video?.maxSourceVideos, 0);
+});
+
+test('a sound choice appears only for models with an audio toggle', () => {
+  for (const model of GENWAY_MODELS) {
+    assert.equal(
+      getOptions(model.modelId).soundOptions.length > 1,
+      model.outputKeys.includes('audio'),
+      model.modelId
+    );
+  }
 });

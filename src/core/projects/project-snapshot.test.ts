@@ -214,3 +214,59 @@ test('persists Audio Asset and Timeline nodes across Canvas reloads', () => {
   assert.equal(normalized.cards[1]?.clipCount, 2);
   assert.ok(normalized.frames['timeline:one']);
 });
+
+test('keeps removed models, their settings and the sound choice of saved cards', () => {
+  const settings = {
+    modelId: 'veo-3.1',
+    aspectRatio: 'adaptive',
+    outputQuality: '4k',
+    duration: '12s',
+    mode: 'lite',
+    variant: 'standard',
+    quality: 'standard',
+    sound: false,
+  };
+  const base = {
+    type: 'video',
+    name: 'Saved',
+    url: null,
+    prompt: 'A saved prompt',
+    referenceCardIds: [],
+    workflowTemplateId: null,
+    status: 'idle',
+    error: null,
+    sourceGenerationId: null,
+    ...settings,
+  };
+  const { cards } = normalizeProjectSnapshotDocument({
+    version: 3,
+    cards: [
+      { ...base, id: 'draft-1', kind: 'generation' },
+      {
+        ...base,
+        id: 'output-1',
+        kind: 'output',
+        sourceConfigCardId: 'draft-1',
+        generationRunId: 'run-1',
+        generationSnapshot: {
+          type: 'video',
+          prompt: 'A saved prompt',
+          referenceCardIds: [],
+          workflowTemplateId: null,
+          capturedAt: '2026-08-24T00:00:00.000Z',
+          ...settings,
+        },
+      },
+    ],
+    frames: {},
+  });
+  const pickSettings = (value: object | undefined) =>
+    Object.fromEntries(
+      Object.entries(value ?? {}).filter(([key]) => key in settings)
+    );
+
+  assert.deepEqual(pickSettings(cards[0]), settings);
+  const output = cards[1];
+  assert.ok(output?.kind === 'output');
+  assert.deepEqual(pickSettings(output.generationSnapshot), settings);
+});

@@ -62,6 +62,8 @@ export type GenerationCardNodeProps = {
   cardMediaType: 'image' | 'video';
   label: string;
   status: 'idle' | 'pending' | 'processing' | 'succeeded' | 'failed';
+  /** Why the newest attempt failed. */
+  errorMessage?: string | null;
   isAnalysis?: boolean;
   latestOutputUrl?: string | null;
   latestOutputText?: string | null;

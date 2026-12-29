@@ -493,7 +493,7 @@ for (const locale of ['en', 'zh'] as const) {
             kind: 'generation',
             type: 'image',
             name: 'Locale candidate',
-            modelId: 'gpt-image-2.5-flare',
+            modelId: 'gpt-image-2.6-flare',
             prompt: 'Synthetic local candidate',
             referenceCardIds: ['locale-source'],
           },

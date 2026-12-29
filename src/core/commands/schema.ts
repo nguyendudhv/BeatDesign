@@ -66,6 +66,7 @@ const aspectRatioSchema = z.enum([
 const outputQualitySchema = z.enum([
   '1k',
   '2k',
+  '3k',
   '480p',
   '720p',
   '768p',
@@ -82,7 +83,7 @@ const durationSchema = z
 const languageSchema = z.enum(['zh', 'en']);
 const modelModeSchema = z.enum(['quality', 'fast', 'lite']);
 const modelVariantSchema = z.enum(['standard', 'pro']);
-const qualitySchema = z.enum(['standard', 'high', 'low', 'medium']);
+const qualitySchema = z.enum(['auto', 'standard', 'high', 'low', 'medium']);
 const characterOrientationSchema = z.enum(['image', 'video']);
 const backgroundSourceSchema = z.enum(['input_image', 'input_video']);
 const audioRoleSchema = z.enum([
@@ -109,6 +110,7 @@ const generationSnapshotSchema = z
     mode: modelModeSchema.default('quality'),
     variant: modelVariantSchema.default('standard'),
     quality: qualitySchema.default('standard'),
+    sound: z.boolean().optional(),
     characterOrientation: characterOrientationSchema.optional(),
     backgroundSource: backgroundSourceSchema.optional(),
     resultText: z.string().max(100_000).nullable().optional(),
@@ -153,6 +155,7 @@ const canvasCardCommonShape = {
   mode: modelModeSchema.default('quality'),
   variant: modelVariantSchema.default('standard'),
   quality: qualitySchema.default('standard'),
+  sound: z.boolean().optional(),
   characterOrientation: characterOrientationSchema.optional(),
   backgroundSource: backgroundSourceSchema.optional(),
   sourceGenerationId: commandIdSchema.nullable().default(null),
@@ -166,6 +169,18 @@ const canvasCardCommonShape = {
   timelineId: commandIdSchema.nullable().optional(),
   clipCount: z.number().int().min(0).max(10_000).nullable().optional(),
   lastRenderAssetId: commandIdSchema.nullable().optional(),
+};
+
+const MODEL_DEFAULT_HINT = "Leave out to use the model's default.";
+
+/** Announces no fixed default: `repairCanvasCardInput` fills in the model's. */
+const generationCardSettingsShape = {
+  aspectRatio: aspectRatioSchema.optional().describe(MODEL_DEFAULT_HINT),
+  outputQuality: outputQualitySchema.optional().describe(MODEL_DEFAULT_HINT),
+  duration: durationSchema.optional().describe(MODEL_DEFAULT_HINT),
+  mode: modelModeSchema.optional().describe(MODEL_DEFAULT_HINT),
+  variant: modelVariantSchema.optional().describe(MODEL_DEFAULT_HINT),
+  quality: qualitySchema.optional().describe(MODEL_DEFAULT_HINT),
 };
 
 /**
@@ -197,6 +212,7 @@ const canvasCardUnion = z.discriminatedUnion('kind', [
   z
     .object({
       ...canvasCardCommonShape,
+      ...generationCardSettingsShape,
       kind: z.literal('generation'),
       type: z.enum(['image', 'video']),
     })

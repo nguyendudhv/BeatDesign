@@ -12,7 +12,7 @@ directory owns the browser-side generation contract and Canvas domain logic.
   directory. UI lives under `src/components/beatcanvas`.
 - `providers/provider-config.ts` defines the public provider identity and the
   server-only endpoint and credential contract.
-- BeatAPI is the default provider and uses `https://api.beatapi.io`.
+- Genway is the default provider and uses `https://api.genway.io`.
 - API keys remain on the server. Client components may display the provider
   name, but must never receive or persist credentials in a project snapshot.
 
@@ -21,4 +21,5 @@ directory owns the browser-side generation contract and Canvas domain logic.
 1. React Flow canvas components under `src/components/beatcanvas/react-flow`.
 2. Canvas nodes and controls under `src/components/beatcanvas`.
 3. The snapshot schema under `src/core/projects`.
-4. The provider contract and BeatAPI adapter.
+4. The provider contract. Request mapping lives in
+   `src/core/adapters/genway-adapter.ts`.

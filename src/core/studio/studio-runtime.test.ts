@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { GENWAY_MODELS } from '@/core/generation-providers/genway-models';
+
 import {
   buildStudioEffectInput,
   getStudioModels,
 } from './studio-runtime';
 
 test('builds a text-to-image request from the shared effects registry', () => {
-  const model = getStudioModels('image').find((item) => item.id === 'gpt-image-2');
+  const model = getStudioModels('image').find((item) => item.id === 'nano-banana-2');
   assert.ok(model);
   assert.deepEqual(
     buildStudioEffectInput({
@@ -37,26 +39,33 @@ test('builds a text-to-video request without inventing a second backend', () => 
   assert.equal(input.generationType, undefined);
 });
 
-test('passes Veo quality mode and resolution through the shared studio input', () => {
-  const veo = getStudioModels('video').find((item) => item.id === 'veo-3.1');
-  assert.ok(veo);
-  assert.deepEqual(veo.modeOptions, ['quality', 'fast', 'lite']);
+test('passes the chosen resolution and duration through the shared studio input', () => {
+  const model = getStudioModels('video').find((item) => item.id === 'kling-v4');
+  assert.ok(model);
   assert.deepEqual(
     buildStudioEffectInput({
       media: 'video',
-      model: veo,
+      model,
       prompt: 'Coastal sunrise',
-      aspectRatio: '16:9',
-      mode: 'lite',
-      outputQuality: '4k',
-      duration: '8s',
+      aspectRatio: '1:1',
+      outputQuality: '1080p',
+      duration: '10s',
     }),
     {
       prompt: 'Coastal sunrise',
-      aspect_ratio: '16:9',
-      wmDuration: '8s',
-      mode: 'lite',
-      wmOutputQuality: '4k',
+      aspect_ratio: '1:1',
+      wmDuration: '10s',
+      wmOutputQuality: '1080p',
     }
+  );
+});
+
+test('Studio lists every model that works without a video input', () => {
+  const ids = getStudioModels('video').map((model) => model.id);
+  assert.deepEqual(
+    GENWAY_MODELS.filter(
+      ({ kind, modelId }) => kind === 'video' && !ids.includes(modelId)
+    ).map(({ modelId }) => modelId),
+    ['kling-3-motion-control', 'kling-2.6-motion-control']
   );
 });

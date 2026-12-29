@@ -23,6 +23,8 @@ import {
 import { getBeatCanvasNodeCopy } from './beatcanvas-node-copy';
 import type { BeatCanvasFlowNode } from '../react-flow/beatcanvas-react-flow-types';
 import { fireGenerationCardHover } from '../beatcanvas-generation-hover-bridge';
+import { useGenerationActivity } from '../generation-activity-store';
+import { GenerationErrorText } from '../generation-error-text';
 
 const MAX_VISIBLE_TAKES = 6;
 
@@ -112,6 +114,84 @@ function StaticVideoPoster({
   );
 }
 
+/** Covers the card while a job runs. The percentage is what the provider reports. */
+function GenerationProgress({
+  label,
+  progress,
+}: {
+  label: string;
+  progress: number | null;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label={progress === null ? label : `${label} ${progress}%`}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        zIndex: 3,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        borderRadius: CARD_RADIUS,
+        background: 'rgba(8,9,10,0.62)',
+        color: 'var(--beat-text-1)',
+        pointerEvents: 'none',
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{
+          width: 34,
+          height: 34,
+          border: '3px solid rgba(127,176,242,0.24)',
+          borderTopColor: 'var(--beat-graph)',
+          borderRadius: '50%',
+          animation: 'beatcanvas-spin 0.8s linear infinite',
+        }}
+      />
+      {progress === null ? null : (
+        <span
+          data-generation-progress="true"
+          className="text-[15px] font-semibold tabular-nums"
+        >
+          {progress}%
+        </span>
+      )}
+    </div>
+  );
+}
+
+function GenerationFailure({
+  title,
+  message,
+  isOverResult,
+}: {
+  title: string;
+  message: string | null;
+  isOverResult: boolean;
+}) {
+  return (
+    <div
+      role="alert"
+      className="nodrag nopan nowheel absolute inset-x-0 bottom-0 z-[3] max-h-[60%] cursor-text select-text overflow-y-auto px-3 py-2.5 text-left text-[12px] leading-[1.45]"
+      style={{
+        background: isOverResult ? 'rgba(8,9,10,0.86)' : 'transparent',
+        color: 'var(--beatcanvas-error)',
+      }}
+    >
+      <div className="font-semibold">{title}</div>
+      {message ? (
+        <div className="mt-1 whitespace-pre-wrap break-words text-[var(--beat-text-2)]">
+          <GenerationErrorText message={message} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function GenerationCardNode({
   id,
   data,
@@ -119,6 +199,7 @@ export function GenerationCardNode({
 }: NodeProps<BeatCanvasFlowNode>) {
   const props = data.props;
   const internalNode = useInternalNode(id);
+  const activity = useGenerationActivity(id);
   if (!('status' in props)) return null;
 
   const {
@@ -127,14 +208,17 @@ export function GenerationCardNode({
     cardMediaType,
     label,
     status,
+    errorMessage = null,
     isAnalysis = false,
     latestOutputUrl = null,
     latestOutputText = null,
     analysisReportCount = 0,
     takes = [],
   } = props;
-  const isBusy = status === 'pending' || status === 'processing';
-  const isFailed = status === 'failed';
+  // The activity starts with the click, before the first saved status change.
+  const isBusy =
+    activity !== null || status === 'pending' || status === 'processing';
+  const isFailed = status === 'failed' && !isBusy;
   const hasResult = Boolean(
     latestOutputUrl ||
       latestOutputText ||
@@ -285,7 +369,11 @@ export function GenerationCardNode({
                 viewBox="0 0 32 32"
                 fill="none"
                 aria-hidden="true"
-                style={{ display: 'block', marginLeft: 3 }}
+                style={{
+                  display: 'block',
+                  marginLeft: 3,
+                  visibility: isBusy ? 'hidden' : 'visible',
+                }}
               >
                 <path
                   d="M10.5 7.8L24 16L10.5 24.2V7.8Z"
@@ -419,7 +507,7 @@ export function GenerationCardNode({
                   gap: 12,
                 }}
               >
-                {isAnalysis ? (
+                {isBusy ? null : isAnalysis ? (
                   <ScanSearch
                     aria-hidden="true"
                     className="size-12 text-[var(--beat-graph)] opacity-40"
@@ -451,17 +539,6 @@ export function GenerationCardNode({
                     />
                   </svg>
                 )}
-                {isFailed && (
-                  <div
-                    style={{
-                      fontSize: 11,
-                      color: 'var(--beatcanvas-error)',
-                      fontWeight: 500,
-                    }}
-                  >
-                    {shapeCopy.generationFailed}
-                  </div>
-                )}
               </div>
             )}
 
@@ -483,42 +560,24 @@ export function GenerationCardNode({
               </button>
             ) : null}
 
-            {isBusy && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 12,
-                  right: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  borderRadius: 999,
-                  border: '1px solid rgba(127,176,242,0.28)',
-                  background: 'var(--beatcanvas-panel)',
-                  padding: '6px 9px',
-                  color: 'var(--beat-graph)',
-                  fontSize: 11,
-                  fontWeight: 600,
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    width: 11,
-                    height: 11,
-                    border: '2px solid rgba(127,176,242,0.24)',
-                    borderTopColor: 'var(--beat-graph)',
-                    borderRadius: '50%',
-                    animation: 'beatcanvas-spin 0.8s linear infinite',
-                  }}
-                />
-                {status === 'processing'
-                  ? shapeCopy.processing
-                  : shapeCopy.pending}
-              </div>
-            )}
+            {isFailed ? (
+              <GenerationFailure
+                title={shapeCopy.generationFailed}
+                message={errorMessage}
+                isOverResult={hasResult}
+              />
+            ) : null}
           </div>
         )}
+
+        {isBusy ? (
+          <GenerationProgress
+            label={
+              status === 'processing' ? shapeCopy.processing : shapeCopy.pending
+            }
+            progress={activity?.progress ?? null}
+          />
+        ) : null}
 
         {showTakeStrip ? (
           <div

@@ -211,15 +211,18 @@ export const buildGenerationCardPresentation = ({
   card: CanvasDraftCard;
   outputs: CanvasOutputCard[];
 }) => {
-  const orderedOutputs = [...outputs]
-    .filter((output) => output.status !== 'failed')
-    .sort(
-      (left, right) =>
-        left.generationSnapshot.capturedAt.localeCompare(
-          right.generationSnapshot.capturedAt
-        ) || left.id.localeCompare(right.id)
-    );
-  const latestOutput = orderedOutputs[orderedOutputs.length - 1] ?? null;
+  const attempts = [...outputs].sort(
+    (left, right) =>
+      left.generationSnapshot.capturedAt.localeCompare(
+        right.generationSnapshot.capturedAt
+      ) || left.id.localeCompare(right.id)
+  );
+  // The newest attempt decides the state of the card, even when it failed. Only
+  // attempts that can still have a result count as takes.
+  const { status, error } = attempts.at(-1) ?? card;
+  const orderedOutputs = attempts.filter(
+    (output) => output.status !== 'failed'
+  );
   const selectedOutputId = resolvePinnedGenerationOutputId({
     outputs: orderedOutputs,
     pinnedOutputId: card.pinnedOutputId,
@@ -235,7 +238,8 @@ export const buildGenerationCardPresentation = ({
     : 0;
 
   return {
-    status: latestOutput?.status ?? card.status,
+    status,
+    errorMessage: status === 'failed' ? error : null,
     isAnalysis,
     latestOutputUrl: isAnalysis
       ? null
@@ -1309,6 +1313,7 @@ export function useBeatCanvasReactFlowAdapter({
           mode: draftCard.mode,
           variant: draftCard.variant,
           quality: draftCard.quality,
+          ...(draftCard.sound !== undefined ? { sound: draftCard.sound } : {}),
           ...(draftCard.characterOrientation
             ? { characterOrientation: draftCard.characterOrientation }
             : {}),
@@ -1490,6 +1495,7 @@ export function useBeatCanvasReactFlowAdapter({
         mode: defaults.mode,
         variant: defaults.variant,
         quality: defaults.quality,
+        ...(defaults.sound !== undefined ? { sound: defaults.sound } : {}),
         ...(defaults.characterOrientation
           ? { characterOrientation: defaults.characterOrientation }
           : {}),

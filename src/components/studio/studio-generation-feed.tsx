@@ -2,16 +2,28 @@ import { Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { composerCardClassName } from '@/components/app/composer-styles';
+import { GenerationErrorText } from '@/components/beatcanvas/generation-error-text';
 import {
   Dialog,
   DialogClose,
   DialogContent,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { localizeModelError } from '@/core/effects/localize-model-error';
 import type { ProjectGenerationItem } from '@/core/effects/project-generations';
+import type { StudioMedia } from '@/core/studio/studio-runtime';
 import { formatStudioHistoryDateTime } from '@/core/studio/studio-history';
 import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
 import { cn } from '@/lib/utils';
+
+type ReusableGenerationItem = ProjectGenerationItem & {
+  mediaType: StudioMedia;
+};
+
+/** Saved video analysis reports are read-only: there is nothing to run again. */
+const isReusableItem = (
+  item: ProjectGenerationItem
+): item is ReusableGenerationItem => item.mediaType !== 'analysis';
 
 const chipClassName =
   'inline-flex h-6 items-center rounded-full border border-white/[0.09] bg-white/[0.035] px-2 text-[11px] font-medium text-[var(--beat-text-1)]';
@@ -26,6 +38,7 @@ function StudioHistoryItem({
   onReuse: () => void;
 }) {
   const t = useTranslations('AppShell.studio.feed');
+  const studioT = useTranslations('AppShell.studio');
   const isBusy = item.status === 'pending' || item.status === 'processing';
   const isAnalysis = item.mediaType === 'analysis';
   const isVideo = item.mediaType === 'video';
@@ -36,6 +49,7 @@ function StudioHistoryItem({
       <button
         type="button"
         onClick={onReuse}
+        disabled={isAnalysis}
         className="flex flex-wrap items-center gap-2 text-left"
       >
         <span className={chipClassName}>
@@ -48,46 +62,78 @@ function StudioHistoryItem({
           {formatStudioHistoryDateTime(new Date(item.createdAt))}
         </span>
       </button>
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={t('openPreview')}
-        className="block text-left"
-      >
-        <div className="h-[240px] w-[min(100%,400px)] overflow-hidden rounded-[16px] bg-black/20">
-          {isAnalysis && item.resultText ? (
-            <div className="h-full overflow-hidden p-5">
-              <p className="line-clamp-[8] whitespace-pre-wrap break-words text-[13px] leading-6 text-[var(--beat-text-2)]">
-                {item.resultText}
-              </p>
-            </div>
-          ) : previewUrl ? (
-            isVideo ? (
-              <video
-                src={previewUrl}
-                preload="metadata"
-                muted
-                playsInline
-                className="h-full w-full object-contain"
+      {item.status === 'failed' ? (
+        <div
+          role="alert"
+          className="w-[min(100%,400px)] rounded-[16px] border border-[var(--beatcanvas-error)] bg-black/20 px-4 py-3 text-[13px] leading-5"
+        >
+          <p className="font-medium text-[var(--beatcanvas-error)]">
+            {t('failed')}
+          </p>
+          {item.error ? (
+            <p className="mt-1 whitespace-pre-wrap break-words text-[var(--beat-text-2)]">
+              <GenerationErrorText
+                message={localizeModelError(item.error, studioT)}
               />
-            ) : (
-              <img
-                src={previewUrl}
-                alt=""
-                className="block h-full w-full object-contain"
-              />
-            )
-          ) : (
-            <div className="flex h-full items-center justify-center text-[12px] text-[var(--beat-text-3)]">
-              {isBusy ? (
-                <Loader2 className="size-5 animate-spin" />
-              ) : (
-                t('noPrompt')
-              )}
-            </div>
-          )}
+            </p>
+          ) : null}
         </div>
-      </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={t('openPreview')}
+          className={cn(
+            'block text-left',
+            // Without a picture the tile would shrink to the spinner.
+            isBusy && 'w-[min(100%,400px)]'
+          )}
+        >
+          <div className="h-[240px] w-[min(100%,400px)] overflow-hidden rounded-[16px] bg-black/20">
+            {isAnalysis && item.resultText ? (
+              <div className="h-full overflow-hidden p-5">
+                <p className="line-clamp-[8] whitespace-pre-wrap break-words text-[13px] leading-6 text-[var(--beat-text-2)]">
+                  {item.resultText}
+                </p>
+              </div>
+            ) : previewUrl ? (
+              isVideo ? (
+                <video
+                  src={previewUrl}
+                  preload="metadata"
+                  muted
+                  playsInline
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <img
+                  src={previewUrl}
+                  alt=""
+                  className="block h-full w-full object-contain"
+                />
+              )
+            ) : (
+              <div className="flex h-full items-center justify-center text-[12px] text-[var(--beat-text-3)]">
+                {isBusy ? (
+                  <span role="status" className="flex items-center gap-2">
+                    <Loader2
+                      aria-label={t('generating')}
+                      className="size-5 animate-spin"
+                    />
+                    {typeof item.progress === 'number' ? (
+                      <span className="tabular-nums text-[var(--beat-text-2)]">
+                        {`${item.progress}%`}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : (
+                  t('noPrompt')
+                )}
+              </div>
+            )}
+          </div>
+        </button>
+      )}
     </article>
   );
 }
@@ -97,7 +143,7 @@ export function StudioGenerationFeed({
   onReuse,
 }: {
   items: ProjectGenerationItem[];
-  onReuse: (item: ProjectGenerationItem) => void;
+  onReuse: (item: ReusableGenerationItem) => void;
 }) {
   const t = useTranslations('AppShell.studio.feed');
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -121,7 +167,9 @@ export function StudioGenerationFeed({
             key={item.id}
             item={item}
             onOpen={() => setSelectedId(item.id)}
-            onReuse={() => onReuse(item)}
+            onReuse={() => {
+              if (isReusableItem(item)) onReuse(item);
+            }}
           />
         ))}
         <div ref={endRef} />

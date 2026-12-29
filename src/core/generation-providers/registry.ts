@@ -4,11 +4,11 @@ import {
 } from '@/config/generation-providers';
 import { MockAdapter } from '@/core/adapters/mock-adapter';
 
-import { beatApiGenerationProvider, BEATAPI_PROVIDER_ID } from './beatapi-provider';
 import type {
   GenerationProviderDefinition,
   GenerationProviderModelBinding,
 } from './contracts';
+import { GENWAY_PROVIDER_ID, genwayGenerationProvider } from './genway-provider';
 
 const providers = new Map<string, GenerationProviderDefinition>();
 let initialized = false;
@@ -37,7 +37,7 @@ function addProvider(provider: GenerationProviderDefinition) {
 function ensureProvidersRegistered() {
   if (initialized) return;
   initialized = true;
-  addProvider(beatApiGenerationProvider);
+  addProvider(genwayGenerationProvider);
   addProvider({
     id: 'mock',
     label: 'Mock',
@@ -62,7 +62,7 @@ export function getGenerationProvider(providerId: string) {
 
 export function getActiveGenerationProviderId() {
   ensureProvidersRegistered();
-  const requested = ACTIVE_GENERATION_PROVIDER_ID.trim() || BEATAPI_PROVIDER_ID;
+  const requested = ACTIVE_GENERATION_PROVIDER_ID.trim() || GENWAY_PROVIDER_ID;
   if (!providers.has(requested)) {
     throw new Error(
       `Generation provider ${requested} is not registered. Register it and select it in src/config/generation-providers.ts.`

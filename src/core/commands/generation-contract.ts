@@ -1,4 +1,9 @@
 import type { CanvasCard } from '@/core/beatcanvas/canvas-types';
+import { getWorkspaceEffectRegistryEntry } from '@/core/effects/effect-registry';
+import {
+  VIDEO_ANALYSIS_MODEL_ID,
+  VIDEO_ANALYSIS_UNAVAILABLE_MESSAGE,
+} from '@/core/effects/video-analysis';
 import { parseLocalProjectAssetUrl } from '@/core/projects/local-project-asset-url';
 import { z } from 'zod';
 
@@ -86,8 +91,23 @@ export type GenerationAssetResult = {
  * Generation always produces Assets. Canvas and Editor placement is a separate
  * command so one output can be reused by multiple views without regeneration.
  */
-export const normalizeAssetFirstGenerationRequest = (value: unknown) =>
-  assetFirstGenerationRequestSchema.parse(value);
+export const normalizeAssetFirstGenerationRequest = (
+  value: unknown
+): AssetFirstGenerationRequest => {
+  const request = assetFirstGenerationRequestSchema.parse(value);
+  if (
+    request.mode === 'analysis' ||
+    request.modelId === VIDEO_ANALYSIS_MODEL_ID
+  ) {
+    throw new Error(VIDEO_ANALYSIS_UNAVAILABLE_MESSAGE);
+  }
+  // Callers may use a model alias; everything after this point uses its id.
+  return {
+    ...request,
+    modelId:
+      getWorkspaceEffectRegistryEntry(request.modelId)?.id ?? request.modelId,
+  };
+};
 
 const resolveCardAssetId = (card: CanvasCard) =>
   card.assetId?.trim() || parseLocalProjectAssetUrl(card.url)?.assetId || null;

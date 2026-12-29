@@ -1,3 +1,4 @@
+import { getGenwayModelSpec } from '@/core/generation-providers/genway-models';
 import {
   AVATAR_MAX_FILE_SIZE,
   REFERENCE_AUDIO_MAX_FILE_SIZE,
@@ -6,14 +7,6 @@ import {
 } from '@/core/workspace-lib/constants';
 
 export const MAX_GENERATION_PROMPT_CHARS = 5000;
-export const MOTION_CONTROL_GENERATION_PROMPT_CHARS = 2500;
-export const VIDEO_ANALYSIS_GENERATION_PROMPT_CHARS = 12000;
-const VIDEO_ANALYSIS_MODEL_ID = 'video-analysis';
-const GROK_IMAGINE_VIDEO_MODEL_ID = 'grok-imagine-video-1.5';
-const MOTION_CONTROL_MODEL_IDS = new Set([
-  'kling-2.6-motion-control',
-  'kling-3-motion-control',
-]);
 
 export type GenerationValidationCode =
   | 'PROMPT_REQUIRED'
@@ -210,35 +203,18 @@ export const truncatePromptToMaxChars = (
   maxChars = MAX_GENERATION_PROMPT_CHARS
 ) => Array.from(prompt).slice(0, maxChars).join('');
 
+/** Accepts the BeatDesign model id or the provider's own model key. */
 export const getGenerationPromptConstraints = ({
   modelId,
 }: {
   modelId?: string | null;
   provider?: string | null;
-} = {}) => {
-  if (modelId === VIDEO_ANALYSIS_MODEL_ID) {
-    return {
-      required: true,
-      maxChars: VIDEO_ANALYSIS_GENERATION_PROMPT_CHARS,
-    } as const;
-  }
-  if (modelId && MOTION_CONTROL_MODEL_IDS.has(modelId)) {
-    return {
-      required: false,
-      maxChars: MOTION_CONTROL_GENERATION_PROMPT_CHARS,
-    } as const;
-  }
-  if (modelId === GROK_IMAGINE_VIDEO_MODEL_ID) {
-    return {
-      required: true,
-      maxChars: 4096,
-    } as const;
-  }
-  return {
-    required: true,
-    maxChars: MAX_GENERATION_PROMPT_CHARS,
-  } as const;
-};
+} = {}) => ({
+  required: true,
+  maxChars:
+    (modelId ? getGenwayModelSpec(modelId)?.maxPromptChars : undefined) ??
+    MAX_GENERATION_PROMPT_CHARS,
+});
 
 export const getGenerationPromptMaxChars = (
   options: Parameters<typeof getGenerationPromptConstraints>[0] = {}

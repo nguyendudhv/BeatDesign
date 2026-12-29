@@ -228,3 +228,68 @@ test('concurrent retries with one command id share the same extraction', async (
   assert.equal(extractionCount, 1);
   assert.deepEqual(firstResult, secondResult);
 });
+
+const continueFrom = async (sourceCard: Record<string, unknown>) => {
+  type Command = {
+    input: { command: { operations: Array<{ card: Record<string, unknown> }> } };
+  };
+  let placed: Record<string, unknown> | undefined;
+  const result = await continueFromTailFrame(
+    {
+      projectId: 'project-1',
+      sourceCardId: 'source-card',
+      commandId: `command-${String(sourceCard.modelId)}`,
+    },
+    {
+      loadProjectState: async () =>
+        ({
+          ...state,
+          snapshot: {
+            ...state.snapshot,
+            cards: [{ ...state.snapshot.cards[0], ...sourceCard }],
+          },
+        }) as never,
+      extractFrame: async () => frameAsset,
+      removeFrame: async () => false,
+      persistCommand: (async ({ input }: Command) => {
+        placed = input.command.operations[1]?.card;
+        return { ok: true, revision: 5, data: {} };
+      }) as never,
+    }
+  );
+  assert.equal(result.ok, true);
+  assert.ok(placed);
+  return placed;
+};
+
+test('tail continuation keeps the model and settings of the source shot', async () => {
+  const card = await continueFrom({
+    modelId: 'kling-3',
+    aspectRatio: '9:16',
+    outputQuality: '1080p',
+    duration: '8s',
+    sound: true,
+  });
+
+  assert.equal(card.modelId, 'kling-3');
+  assert.equal(card.aspectRatio, '9:16');
+  assert.equal(card.outputQuality, '1080p');
+  assert.equal(card.duration, '8s');
+  assert.equal(card.sound, true);
+});
+
+test('tail continuation falls back when the source model cannot start from a frame', async () => {
+  for (const modelId of ['veo-3.1', 'kling-3-motion-control']) {
+    const card = await continueFrom({
+      modelId,
+      aspectRatio: 'adaptive',
+      outputQuality: '4k',
+      duration: '12s',
+    });
+
+    assert.equal(card.modelId, 'seedance-2');
+    assert.equal(card.aspectRatio, '16:9');
+    assert.equal(card.outputQuality, '720p');
+    assert.equal(card.duration, '5s');
+  }
+});

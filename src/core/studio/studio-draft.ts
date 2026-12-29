@@ -43,15 +43,19 @@ export const createStudioDraftCard = ({
 export const applyStudioDraftModel = ({
   draft,
   model,
+  imageReferenceCount = 0,
 }: {
   draft: CanvasGenerationCard;
   model: WorkspaceModelOption;
+  imageReferenceCount?: number;
 }): CanvasGenerationCard => ({
   ...draft,
   modelId: model.id,
   ...getCompatibleDraftModelSettings({
     draftCard: draft,
     model,
+    imageReferenceCount,
+    prompt: draft.prompt,
   }),
 });
 
@@ -60,7 +64,7 @@ export function applyStudioHistoryItem({
   imageModels,
   videoModels,
 }: {
-  item: ProjectGenerationItem;
+  item: ProjectGenerationItem & { mediaType: StudioMedia };
   imageModels: WorkspaceModelOption[];
   videoModels: WorkspaceModelOption[];
 }): {
@@ -68,19 +72,7 @@ export function applyStudioHistoryItem({
   draft: CanvasGenerationCard;
   referenceUrls: string[];
 } {
-  if (item.mediaType === 'analysis') {
-    return {
-      media: 'analysis',
-      draft: createStudioDraftCard({
-        type: 'image',
-        model: imageModels[0] ?? null,
-        prompt: item.prompt ?? '',
-      }),
-      referenceUrls: item.referenceVideos,
-    };
-  }
-
-  const media: StudioMedia = item.mediaType === 'video' ? 'video' : 'image';
+  const media = item.mediaType;
   const models = media === 'video' ? videoModels : imageModels;
   const model =
     findWorkspaceModelOption(models, item.modelId) ?? models[0] ?? null;
@@ -103,8 +95,12 @@ export function applyStudioHistoryItem({
           duration:
             (item.duration as CanvasGenerationCard['duration']) ||
             draft.duration,
+          quality:
+            (item.quality as CanvasGenerationCard['quality']) || draft.quality,
+          sound: item.sound ?? draft.sound,
         },
         model,
+        imageReferenceCount: item.referenceImages.length,
       })
     : draft;
 

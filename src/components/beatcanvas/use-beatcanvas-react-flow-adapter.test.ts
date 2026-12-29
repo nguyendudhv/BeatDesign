@@ -178,7 +178,7 @@ test('aspect configuration changes do not silently resize cards; explicit frame 
   }
 });
 
-test('keeps the latest successful media on one generation node', () => {
+test('keeps the latest successful media on one generation node and shows a newer failure', () => {
   const draft = makeDraft('image', '1:1');
   const makeOutput = (
     id: string,
@@ -229,13 +229,43 @@ test('keeps the latest successful media on one generation node', () => {
     outputs: [first, second],
   });
 
-  assert.equal(presentation.status, 'succeeded');
+  assert.equal(presentation.status, 'failed');
+  assert.equal(presentation.errorMessage, 'Provider unavailable');
   assert.equal(presentation.latestOutputUrl, first.url);
   assert.equal(presentation.takes.length, 1);
   assert.equal(presentation.takes[0]?.id, first.id);
   assert.equal(presentation.takes[0]?.takeNumber, 1);
   assert.equal(presentation.takes[0]?.isPinned, true);
   assert.equal('history' in presentation, false);
+
+  const onlyFailed = buildGenerationCardPresentation({
+    card: draft,
+    outputs: [second],
+  });
+  assert.equal(onlyFailed.status, 'failed');
+  assert.equal(onlyFailed.errorMessage, 'Provider unavailable');
+  assert.equal(onlyFailed.latestOutputUrl, null);
+  assert.deepEqual(onlyFailed.takes, []);
+
+  for (const status of ['processing', 'succeeded'] as const) {
+    const later = buildGenerationCardPresentation({
+      card: draft,
+      outputs: [
+        first,
+        second,
+        makeOutput('output:third', status, '2026-08-16T00:02:00.000Z', null),
+      ],
+    });
+    assert.equal(later.status, status);
+    assert.equal(later.errorMessage, null);
+  }
+
+  const neverSubmitted = buildGenerationCardPresentation({
+    card: { ...draft, status: 'failed', error: 'Prompt is required.' },
+    outputs: [],
+  });
+  assert.equal(neverSubmitted.status, 'failed');
+  assert.equal(neverSubmitted.errorMessage, 'Prompt is required.');
 });
 
 test('moves successful video analysis text into a separate report node', () => {

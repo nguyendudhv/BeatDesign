@@ -19,12 +19,16 @@ const REFERENCE_MENTION_PATTERN = /@(?:Image|Video|Audio|Text)\d+\b/g;
 export const CANONICAL_FIRST_FRAME_PROMPT_DIRECTIVE =
   'Use @Image1 as the first frame.';
 
-const CANONICAL_FIRST_FRAME_PROMPT_PATTERN =
-  /@Image1\s+as\s+the\s+first\s+frame\b/iu;
+/** Accepts the same wording as the Genway adapter's frame directive. */
+const FIRST_FRAME_PROMPT_PATTERN =
+  /@Image1\s+as\s+(?:the\s+)?first\s+frame\b/iu;
+
+export const hasFirstFramePromptDirective = (prompt: string) =>
+  FIRST_FRAME_PROMPT_PATTERN.test(prompt);
 
 export const ensureCanvasFirstFramePromptDirective = (prompt: string) => {
   const trimmed = prompt.trim();
-  if (CANONICAL_FIRST_FRAME_PROMPT_PATTERN.test(trimmed)) return trimmed;
+  if (hasFirstFramePromptDirective(trimmed)) return trimmed;
   return [CANONICAL_FIRST_FRAME_PROMPT_DIRECTIVE, trimmed]
     .filter(Boolean)
     .join('\n\n');

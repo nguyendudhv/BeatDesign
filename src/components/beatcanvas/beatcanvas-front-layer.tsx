@@ -1,18 +1,19 @@
 import {
   countPromptCharacters,
   getGenerationPromptConstraints,
-  getGenerationPromptMaxChars,
   truncatePromptToMaxChars,
 } from '@/core/effects/validation';
-import { VIDEO_ANALYSIS_MODEL_ID } from '@/core/effects/video-analysis';
+import { getRetiredWorkspaceModel } from '@/core/effects/retired-models';
 import {
   findWorkspaceModelOption,
-  getWorkspaceAspectRatioOptions,
+  getWorkspaceModelSettingOptions,
 } from '@/core/effects/workspace-models';
 import { cn } from '@/lib/utils';
 import { StudioStartHere } from '@/components/studio/studio-start-here';
 import {
   getDraftReferencePickerOptions,
+  getDraftSettingCorrections,
+  getReferenceCounts,
   isDraftBusyStatus,
   listCompatibleCanvasReferenceCards,
   resolveReferenceDrivenDraftAspectRatio,
@@ -48,7 +49,6 @@ import {
   useCanvasEngineValue,
 } from './canvas-engine/canvas-engine-context';
 import { BeatCanvasComposerModelPicker } from './beatcanvas-composer-model-picker';
-import { BeatCanvasAnalysisDepthPicker } from './beatcanvas-analysis-depth-picker';
 import { BeatCanvasComposerParameterPicker } from './beatcanvas-composer-parameter-picker';
 import { BeatCanvasComposerReferencePicker } from './beatcanvas-composer-reference-picker';
 import { BeatCanvasComposerShell } from './beatcanvas-composer-shell';
@@ -97,7 +97,6 @@ export function BeatCanvasFrontLayer() {
     onRedoCanvas,
     onActiveComposerCardIdChange,
     onSelectedShapeIdsChange,
-    onDraftAnalysisDepthChange,
     onDraftAspectRatioChange,
     onDraftBackgroundSourceChange,
     onDraftCharacterOrientationChange,
@@ -107,7 +106,10 @@ export function BeatCanvasFrontLayer() {
     onDraftModelChange,
     onDraftOutputQualityChange,
     onDraftPromptChange,
+    enabledModules,
     onDraftQualityChange,
+    onDraftSettingsCorrect,
+    onDraftSoundChange,
     onDraftTaskTypeChange,
     onDraftVariantChange,
     onOpenReferencePicker,
@@ -398,7 +400,10 @@ export function BeatCanvasFrontLayer() {
   const selectedModel =
     findWorkspaceModelOption(modelOptions, activeDraftCard?.modelId) ?? null;
   const selectedModelLabel =
-    selectedModel?.name || activeDraftCard?.modelId || labels.modelLabel;
+    selectedModel?.name ||
+    getRetiredWorkspaceModel(activeDraftCard?.modelId)?.name ||
+    activeDraftCard?.modelId ||
+    labels.modelLabel;
   const selectedModeOptions = selectedModel?.modeOptions ?? [];
   const selectedVariantOptions = selectedModel?.variantOptions ?? [];
   const selectedQualityOptions = selectedModel?.qualityOptions ?? [];
@@ -407,19 +412,29 @@ export function BeatCanvasFrontLayer() {
       ? (selectedModel?.supportedDurations ?? [])
       : [];
   const selectedLanguageOptions = selectedModel?.supportedLanguages ?? [];
-  const hasImageReferences =
-    activeDraftCard?.referenceCardIds.some(
-      (cardId) => cards[cardId]?.type === 'image'
-    ) ?? false;
-  const selectedAspectRatioOptions = useMemo(
+  const imageReferenceCount = activeDraftCard
+    ? getReferenceCounts({ draftCard: activeDraftCard, cards }).image
+    : 0;
+  const selectedAspectRatioOptions = selectedModel?.supportedAspectRatios ?? [];
+  const {
+    outputQualities: selectedOutputQualities,
+    soundOptions: selectedSoundOptions,
+  } = useMemo(
     () =>
-      getWorkspaceAspectRatioOptions({
+      getWorkspaceModelSettingOptions({
         model: selectedModel,
-        hasImageReferences,
+        sound: activeDraftCard?.sound,
+        imageReferenceCount,
+        prompt: activeDraftCard?.prompt ?? '',
       }),
-    [hasImageReferences, selectedModel]
+    [
+      activeDraftCard?.prompt,
+      activeDraftCard?.sound,
+      imageReferenceCount,
+      selectedModel,
+    ]
   );
-  const selectedOutputQualities = selectedModel?.supportedOutputQualities ?? [];
+  const selectedSound = activeDraftCard?.sound ?? selectedModel?.defaultSound;
   const selectedCharacterOrientationOptions =
     selectedModel?.characterOrientationOptions ?? [];
   const selectedBackgroundSourceOptions =
@@ -433,14 +448,14 @@ export function BeatCanvasFrontLayer() {
       return;
     }
 
-    if (
-      selectedAspectRatioOptions.length > 0 &&
-      !selectedAspectRatioOptions.includes(activeDraftCard.aspectRatio)
-    ) {
-      onDraftAspectRatioChange(
-        activeDraftCard.id,
-        selectedModel.defaultAspectRatio ?? selectedAspectRatioOptions[0]
-      );
+    const corrections = getDraftSettingCorrections({
+      draftCard: activeDraftCard,
+      model: selectedModel,
+      imageReferenceCount,
+      prompt: activeDraftCard.prompt,
+    });
+    if (Object.keys(corrections).length > 0) {
+      onDraftSettingsCorrect(activeDraftCard.id, corrections);
       return;
     }
 
@@ -461,9 +476,10 @@ export function BeatCanvasFrontLayer() {
     activeDraftCard,
     cards,
     editor,
+    imageReferenceCount,
     isDraftBusy,
     onDraftAspectRatioChange,
-    selectedAspectRatioOptions,
+    onDraftSettingsCorrect,
     selectedModel,
   ]);
 
@@ -473,11 +489,9 @@ export function BeatCanvasFrontLayer() {
     : activeDraftCard?.type === 'video'
       ? labels.videoPromptPlaceholder
       : labels.imagePromptPlaceholder;
-  const activePromptCharacterLimit = isAnalysisDraft
-    ? getGenerationPromptMaxChars({ modelId: VIDEO_ANALYSIS_MODEL_ID })
-    : (getGenerationPromptConstraints({
-        modelId: selectedModel?.id,
-      }).maxChars ?? promptCharacterLimit);
+  const activePromptCharacterLimit =
+    getGenerationPromptConstraints({ modelId: selectedModel?.id }).maxChars ??
+    promptCharacterLimit;
 
   const parameterSummaryTokens = useMemo(() => {
     if (!activeDraftCard) {
@@ -495,8 +509,13 @@ export function BeatCanvasFrontLayer() {
     if (selectedDurationOptions.length > 0) {
       tokens.push(activeDraftCard.duration);
     }
+    if (selectedSoundOptions.length > 1) {
+      tokens.push(
+        selectedSound ? labels.tokenSoundOnLabel : labels.tokenSoundOffLabel
+      );
+    }
     if (
-      selectedCharacterOrientationOptions.length > 0 &&
+      selectedCharacterOrientationOptions.length > 1 &&
       activeDraftCard.characterOrientation
     ) {
       tokens.push(
@@ -535,6 +554,8 @@ export function BeatCanvasFrontLayer() {
     selectedModeOptions,
     selectedOutputQualities,
     selectedQualityOptions,
+    selectedSound,
+    selectedSoundOptions,
     selectedVariantOptions,
     activeDraftCard,
   ]);
@@ -928,11 +949,7 @@ export function BeatCanvasFrontLayer() {
           onPromptCommit={handlePromptCommit}
           onPromptCompositionChange={setIsPromptComposing}
           primaryButtonLabel={
-            isAnalysisDraft
-              ? isDraftBusy
-                ? labels.analyzingLabel
-                : labels.analyzeLabel
-              : undefined
+            isAnalysisDraft ? labels.analyzeLabel : undefined
           }
           promptCharacterCount={promptCharacterCount}
           promptCharacterLimit={activePromptCharacterLimit}
@@ -992,6 +1009,7 @@ export function BeatCanvasFrontLayer() {
             <BeatCanvasComposerTypePicker
               activeDraftId={activeDraftCard.id}
               containerRef={typePickerRef}
+              enabledModules={enabledModules}
               isDraftBusy={isDraftBusy}
               isOpen={isTypeSelectOpen}
               labels={labels}
@@ -1008,31 +1026,16 @@ export function BeatCanvasFrontLayer() {
               }
             />
 
-            {isAnalysisDraft ? (
-              <BeatCanvasAnalysisDepthPicker
-                activeDraftId={activeDraftCard.id}
-                containerRef={modelPickerRef}
-                depth={activeDraftCard.analysisDepth ?? 'standard'}
-                isDraftBusy={isDraftBusy}
-                isOpen={isModelSelectOpen}
-                labels={labels}
-                onDepthChange={onDraftAnalysisDepthChange}
-                onOpenChange={(nextOpen) => {
-                  setIsTypeSelectOpen(false);
-                  setIsReferencePickerOpen(false);
-                  setIsParameterPopoverOpen(false);
-                  setIsVersionPickerOpen(false);
-                  setIsModelSelectOpen(nextOpen);
-                }}
-              />
-            ) : (
+            {!isAnalysisDraft ? (
               <div className="contents">
                 <BeatCanvasComposerModelPicker
                   activeDraftId={activeDraftCard.id}
                   containerRef={modelPickerRef}
                   isDraftBusy={isDraftBusy}
                   isOpen={isModelSelectOpen}
-                  modelOptions={modelOptions}
+                  modelOptions={modelOptions.filter(
+                    (model) => !enabledModules.disabledModels.includes(model.id)
+                  )}
                   onDraftModelChange={onDraftModelChange}
                   onOpenChange={(nextOpen) => {
                     setIsTypeSelectOpen(false);
@@ -1045,7 +1048,7 @@ export function BeatCanvasFrontLayer() {
                   selectedModelLabel={selectedModelLabel}
                 />
               </div>
-            )}
+            ) : null}
 
             {!isAnalysisDraft ? (
               <div className="contents">
@@ -1065,6 +1068,7 @@ export function BeatCanvasFrontLayer() {
                   onDraftModeChange={onDraftModeChange}
                   onDraftOutputQualityChange={onDraftOutputQualityChange}
                   onDraftQualityChange={onDraftQualityChange}
+                  onDraftSoundChange={onDraftSoundChange}
                   onDraftVariantChange={onDraftVariantChange}
                   onOpenChange={(nextOpen) => {
                     setIsTypeSelectOpen(false);
@@ -1086,6 +1090,8 @@ export function BeatCanvasFrontLayer() {
                   selectedModeOptions={selectedModeOptions}
                   selectedOutputQualities={selectedOutputQualities}
                   selectedQualityOptions={selectedQualityOptions}
+                  selectedSound={selectedSound}
+                  selectedSoundOptions={selectedSoundOptions}
                   selectedVariantOptions={selectedVariantOptions}
                   visibleParameterSummaryTokens={visibleParameterSummaryTokens}
                 />

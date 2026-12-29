@@ -1,4 +1,4 @@
-const DEFAULT_EFFECTS_POLL_INTERVAL_MS = 20_000;
+const DEFAULT_EFFECTS_POLL_INTERVAL_MS = 5_000;
 const DEFAULT_EFFECTS_GENERATION_TIMEOUT_MS = 30 * 60 * 1000;
 
 const formatDuration = (ms: number) => {

@@ -1,7 +1,7 @@
 import { createAdapter } from '@/core/adapters/adapter-factory';
+import type { GenerationResult } from '@/core/adapters/base-adapter';
 import { getEffectById } from '@/core/effects/effects';
 import { getWorkspaceEffectRegistryEntryByEffectId } from '@/core/effects/effect-registry';
-import { VIDEO_ANALYSIS_MODEL_ID } from '@/core/effects/video-analysis';
 import { getGenerationModelBindingByEffectId } from '@/core/generation-providers';
 import {
   resolveGenerationSubmitTransition,
@@ -92,8 +92,8 @@ async function finalizeIntentUploads({
       type: assetTypeFromMime(upload.mimeType),
       source: 'upload',
       assetClass: 'original',
-      storageProvider: upload.storageProvider ?? 'beatapi',
-      bucket: upload.bucket ?? upload.storageProvider ?? 'beatapi',
+      storageProvider: upload.storageProvider ?? 'genway',
+      bucket: upload.bucket ?? upload.storageProvider ?? 'genway',
       objectKey: upload.objectKey,
       publicUrl: upload.publicUrl,
       filename: upload.filename ?? undefined,
@@ -146,8 +146,7 @@ export async function submitEffectGeneration({
   if (
     !effect ||
     !binding ||
-    (!getWorkspaceEffectRegistryEntryByEffectId(effectId, effect.provider) &&
-      binding.modelId !== VIDEO_ANALYSIS_MODEL_ID)
+    !getWorkspaceEffectRegistryEntryByEffectId(effectId, effect.provider)
   ) {
     return { status: 404, body: { error: 'Model not found' } };
   }
@@ -338,17 +337,70 @@ export async function submitEffectGeneration({
   if ('result' in admission) return admission.result;
   const { generationId, intentId } = admission;
 
+  const failGeneration = async (cause: unknown) => {
+    const message = cause instanceof Error ? cause.message : 'Generation failed';
+    await failGenerationUploadIntent({ intentId });
+    await updateGenerationById({ id: generationId, status: 'failed', error: message });
+    return { status: 500, body: { error: message } };
+  };
+
+  let result: GenerationResult;
   try {
     await linkInputAssets(generationId, adapterInput);
-    const result = await createAdapter(effect).createGeneration(adapterInput);
-    const providerError = 'error' in result ? result.error ?? null : null;
-    const transition = resolveGenerationSubmitTransition({
-      generationId,
-      providerStatus: result.status,
-      providerTaskId: resolveProviderTaskId(result.output),
-      providerOutput: result.output,
-      providerError,
+    result = await createAdapter(effect).createGeneration(adapterInput, {
+      idempotencyKey: generationId,
     });
+  } catch (cause) {
+    return failGeneration(cause);
+  }
+
+  const providerTaskId = resolveProviderTaskId(result.output);
+  const transition = resolveGenerationSubmitTransition({
+    generationId,
+    providerStatus: result.status,
+    providerTaskId,
+    providerOutput: result.output,
+    providerError: result.error ?? null,
+  });
+  const respond = (
+    status: typeof transition.publicStatus,
+    output: unknown = transition.output
+  ): SubmitEffectGenerationResult => ({
+    status: 200,
+    body: {
+      success: status === 'succeeded',
+      status,
+      wmTaskId: generationId,
+      output,
+      error: status === 'failed' ? result.error ?? 'Generation failed.' : null,
+    },
+  });
+
+  if (result.status === 'failed') {
+    await failGenerationUploadIntent({ intentId });
+    await updateGenerationById({
+      id: generationId,
+      status: transition.publicStatus,
+      output: transition.output,
+      error: transition.error,
+    });
+    return respond(transition.publicStatus);
+  }
+
+  // The provider accepted this job and may have charged for it. Record its task
+  // id before any other local work, so a later local error leaves the job to the
+  // poller instead of losing it or marking it failed.
+  const runningStatus = result.status === 'pending' ? 'pending' : 'processing';
+  if (providerTaskId) {
+    await updateGenerationById({
+      id: generationId,
+      status: runningStatus,
+      output: transition.output,
+      error: transition.error,
+    });
+  }
+  try {
+    await finalizeIntentUploads({ intentId, generationId });
     const output =
       result.status === 'succeeded'
         ? await persistEffectOutputIfNeeded({
@@ -358,37 +410,21 @@ export async function submitEffectGeneration({
             effectType: effect.type,
           })
         : transition.output;
-    if (result.status === 'failed') {
-      await failGenerationUploadIntent({ intentId });
-    } else {
-      await finalizeIntentUploads({
-        intentId,
-        generationId,
-      });
-    }
     await updateGenerationById({
       id: generationId,
       status: transition.publicStatus,
       output,
       error: transition.error,
     });
-    if (transition.publicStatus === 'pending' || transition.publicStatus === 'processing') {
+    if (transition.publicStatus !== 'succeeded') {
       startBackendPollingForGeneration({ wmTaskId: generationId, effectId });
     }
-    return {
-      status: 200,
-      body: {
-        success: transition.publicStatus === 'succeeded',
-        status: transition.publicStatus,
-        wmTaskId: generationId,
-        output,
-        error: transition.publicStatus === 'failed' ? providerError ?? 'Generation failed.' : null,
-      },
-    };
+    return respond(transition.publicStatus, output);
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : 'Generation failed';
-    await failGenerationUploadIntent({ intentId });
-    await updateGenerationById({ id: generationId, status: 'failed', error: message });
-    return { status: 500, body: { error: message } };
+    if (!providerTaskId) return failGeneration(cause);
+    console.error('generation follow-up failed, polling continues:', cause);
+    await failGenerationUploadIntent({ intentId }).catch(() => undefined);
+    startBackendPollingForGeneration({ wmTaskId: generationId, effectId });
+    return respond(runningStatus);
   }
 }

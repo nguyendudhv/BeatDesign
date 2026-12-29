@@ -2,7 +2,7 @@
   "name": "beatdesign",
   "version": "0.2.5",
   "private": true,
-  "description": "The open-source, local-first AI canvas for image and video creation and analysis",
+  "description": "The open-source, local-first AI canvas for image and video creation",
   "license": "Apache-2.0",
   "homepage": "https://beatapi.io/design",
   "repository": {

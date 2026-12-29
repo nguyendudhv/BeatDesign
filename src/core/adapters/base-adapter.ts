@@ -18,6 +18,14 @@ export type GenerationResult = {
   error?: string;
 };
 
+export type CreateGenerationOptions = {
+  /**
+   * Stable per generation. A provider that charges on submit uses it so that a
+   * retried request returns the first job instead of paying for a second one.
+   */
+  idempotencyKey?: string;
+};
+
 export abstract class BaseAdapter {
   protected effect: EffectRecord;
 
@@ -25,7 +33,10 @@ export abstract class BaseAdapter {
     this.effect = effect;
   }
 
-  abstract createGeneration(input: unknown): Promise<GenerationResult>;
+  abstract createGeneration(
+    input: unknown,
+    options?: CreateGenerationOptions
+  ): Promise<GenerationResult>;
 
   async checkStatus?(taskId: string): Promise<GenerationResult>;
 

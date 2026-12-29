@@ -16,8 +16,6 @@ const sharedMessageKeys = new Set([
   'AppShell.studio.emptyState.title',
   'AppShell.studio.console.title',
   'AppShell.studio.canvas.composer.tokens.pro',
-  'AppShell.studio.analysis.standardModel',
-  'AppShell.studio.analysis.proModel',
   'AppShell.header.apiConfig.storage.managedTitle',
   'AppShell.header.apiConfig.storage.regionPlaceholder',
   'AppShell.header.apiConfig.storage.endpointPlaceholder',

@@ -51,6 +51,7 @@ export function BeatCanvasComposerParameterPicker({
   onDraftModeChange,
   onDraftOutputQualityChange,
   onDraftQualityChange,
+  onDraftSoundChange,
   onDraftVariantChange,
   onOpenChange,
   parameterSummaryLabel,
@@ -62,6 +63,8 @@ export function BeatCanvasComposerParameterPicker({
   selectedModeOptions,
   selectedOutputQualities,
   selectedQualityOptions,
+  selectedSound,
+  selectedSoundOptions,
   selectedVariantOptions,
   tone = 'default',
   visibleParameterSummaryTokens,
@@ -94,6 +97,7 @@ export function BeatCanvasComposerParameterPicker({
     draftId: string,
     quality: WorkspaceQualityOption
   ) => void;
+  onDraftSoundChange: (draftId: string, sound: boolean) => void;
   onDraftVariantChange: (
     draftId: string,
     variant: WorkspaceModelVariant
@@ -108,6 +112,8 @@ export function BeatCanvasComposerParameterPicker({
   selectedModeOptions: WorkspaceModelMode[];
   selectedOutputQualities: WorkspaceOutputQuality[];
   selectedQualityOptions: WorkspaceQualityOption[];
+  selectedSound: boolean | undefined;
+  selectedSoundOptions: boolean[];
   selectedVariantOptions: WorkspaceModelVariant[];
   tone?: 'default' | 'batch';
   visibleParameterSummaryTokens: string[];
@@ -269,7 +275,35 @@ export function BeatCanvasComposerParameterPicker({
               </section>
             ) : null}
 
-            {selectedCharacterOrientationOptions.length > 0 ? (
+            {selectedSoundOptions.length > 1 ? (
+              <section className="space-y-1.5">
+                <p className={composerSectionLabelClassName}>
+                  {labels.soundLabel}
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {selectedSoundOptions.map((item) => (
+                    <button
+                      key={String(item)}
+                      type="button"
+                      disabled={isDraftBusy}
+                      aria-pressed={selectedSound === item}
+                      onClick={() =>
+                        commitSelection(() =>
+                          onDraftSoundChange(activeDraftCard.id, item)
+                        )
+                      }
+                      className={getParameterChipClassName(
+                        selectedSound === item
+                      )}
+                    >
+                      {item ? labels.tokenSoundOnLabel : labels.tokenSoundOffLabel}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            {selectedCharacterOrientationOptions.length > 1 ? (
               <section className="space-y-1.5">
                 <p className={composerSectionLabelClassName}>
                   {labels.characterOrientationLabel}

@@ -22,7 +22,7 @@ import {
   getWorkspaceEffectReferenceInputDefaults,
   resolveWorkspaceEffectProviderModelVariant,
 } from '@/core/effects/effect-registry';
-import { VIDEO_ANALYSIS_DEFAULT_OUTPUT_TOKENS } from '@/core/effects/video-analysis';
+import { getCanonicalWorkspaceModelId } from '@/core/effects/workspace-models';
 
 type SourceDocument = {
   cards: CanvasCard[];
@@ -63,14 +63,13 @@ function reviewedParameters(
         'wmDuration',
         'wmOutputQuality',
         'quality',
+        'wmSound',
         'size',
         'mode',
         'language',
         'modelVariant',
         'characterOrientation',
         'backgroundSource',
-        'analysis_depth',
-        'max_output_tokens',
         'sourceVideoDurationSeconds',
       ].map((key) => [key, {}])
     );
@@ -108,10 +107,6 @@ function reviewedParameters(
     'backgroundSource',
     card.backgroundSource ?? referenceDefaults?.backgroundSource
   );
-  if (getCanvasGenerationMode(card) === 'analysis') {
-    set('analysis_depth', card.analysisDepth ?? 'standard');
-    set('max_output_tokens', VIDEO_ANALYSIS_DEFAULT_OUTPUT_TOKENS);
-  }
   for (const [key, value] of Object.entries(metadata?.defaultParameters ?? {}))
     if (!(key in reviewed)) set(key, value);
   for (const [key, value] of Object.entries(submitted)) {
@@ -146,7 +141,8 @@ export function assertCanvasGenerationSourceDocument(
   if (blockers.length) throw new Error(blockers.join(' '));
   if (
     getCanvasGenerationMode(card) !== request.mode ||
-    card.modelId !== request.modelId
+    getCanonicalWorkspaceModelId(card.modelId) !==
+      getCanonicalWorkspaceModelId(request.modelId)
   )
     throw new Error(
       'Canvas generation model or mode changed; review the node again.'
@@ -349,6 +345,7 @@ export function assertCanvasGenerationSourceDocument(
       'mode',
       'variant',
       'quality',
+      'sound',
       'characterOrientation',
       'backgroundSource',
     ].map((key) => [key, card[key as keyof CanvasCard]])

@@ -67,7 +67,7 @@ const configurationSchema = z
       ])
       .optional(),
     outputQuality: z
-      .enum(['1k', '2k', '480p', '720p', '768p', '1080p', '4k', 'std', 'pro'])
+      .enum(['1k', '2k', '3k', '480p', '720p', '768p', '1080p', '4k', 'std', 'pro'])
       .optional(),
     duration: z
       .string()
@@ -77,7 +77,8 @@ const configurationSchema = z
     language: z.enum(['en', 'zh']).optional(),
     mode: z.enum(['quality', 'fast', 'lite']).optional(),
     variant: z.enum(['standard', 'pro']).optional(),
-    quality: z.enum(['standard', 'high', 'low', 'medium']).optional(),
+    quality: z.enum(['auto', 'standard', 'high', 'low', 'medium']).optional(),
+    sound: z.boolean().optional(),
     characterOrientation: z.enum(['image', 'video']).optional(),
     backgroundSource: z.enum(['input_image', 'input_video']).optional(),
   })
@@ -387,6 +388,7 @@ export function captureTemplate(
         'mode',
         'variant',
         'quality',
+        'sound',
         'characterOrientation',
         'backgroundSource',
       ] as const) {

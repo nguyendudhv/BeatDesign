@@ -39,6 +39,7 @@ export function CardConnectorOverlay() {
   const {
     cards,
     labels,
+    enabledModules,
     onUploadImage,
     onCreateGenerationFromConnector,
     onCreateGenerationAtPoint,
@@ -415,7 +416,13 @@ export function CardConnectorOverlay() {
           }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <div className="grid grid-cols-3 gap-1">
+          <div
+            className="grid gap-1"
+            style={{
+              gridTemplateColumns: `repeat(${1 + Number(enabledModules.image) + Number(enabledModules.video)}, minmax(0, 1fr))`,
+            }}
+          >
+            {enabledModules.image ? (
             <button
               type="button"
               aria-label={labels.createImageGenerationCardLabel}
@@ -425,6 +432,8 @@ export function CardConnectorOverlay() {
               <ImageIcon aria-hidden="true" size={15} strokeWidth={2} />
               {labels.imageModeLabel}
             </button>
+            ) : null}
+            {enabledModules.video ? (
             <button
               type="button"
               aria-label={labels.createVideoGenerationCardLabel}
@@ -434,6 +443,7 @@ export function CardConnectorOverlay() {
               <Video aria-hidden="true" size={15} strokeWidth={2} />
               {labels.videoModeLabel}
             </button>
+            ) : null}
             <button
               type="button"
               aria-label={labels.uploadImageLabel}

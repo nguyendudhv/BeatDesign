@@ -1,4 +1,3 @@
-import { VIDEO_ANALYSIS_MODEL_ID } from '@/core/effects/video-analysis';
 import { getTemplateGenerationBlockers } from '@/core/workflows/workflow-template';
 import { CanvasOrganizationPanel } from './organization-panel';
 import {
@@ -9,14 +8,16 @@ import { generationValidationConstraints } from '@/core/effects/validation';
 import {
   type WorkspaceModelOption,
   getCanonicalWorkspaceModelId,
+  findWorkspaceModelOption,
   getDefaultSelectableWorkspaceModel,
   getWorkspaceModelsByType,
 } from '@/core/effects/workspace-models';
 import type { ProjectSnapshotActiveTemplateWorkflow } from '@/core/projects/project-snapshot';
-import type {
-  CanvasCard,
-  CanvasCardMediaType,
-  CanvasDraftCard,
+import {
+  type CanvasCard,
+  type CanvasCardMediaType,
+  type CanvasDraftCard,
+  isCanvasAnalysisCard,
 } from '@/core/beatcanvas/canvas-types';
 import {
   appendUniqueReferenceCardId,
@@ -62,6 +63,7 @@ import { useCanvasComposerLabels } from './use-canvas-composer-labels';
 import { useProjectSnapshotLifecycle } from './use-project-snapshot-lifecycle';
 import { useBeatCanvasGraph } from './use-beatcanvas-graph';
 import { useBeatCanvasDraftActions } from './use-beatcanvas-draft-actions';
+import { useGenerationModules } from '@/components/app/use-generation-modules';
 import { useBeatCanvasGenerationRuntime } from './use-beatcanvas-generation-runtime';
 import {
   type UploadIntent,
@@ -215,6 +217,19 @@ export function BeatCanvasShell({
       ),
     []
   );
+  const enabledModules = useGenerationModules();
+  const isModelOn = useCallback(
+    (model: { id: string }) =>
+      !enabledModules.disabledModels.includes(model.id),
+    [enabledModules]
+  );
+  /** Default for new cards: the preferred model, or the first one still on. */
+  const pickEnabledModel = (
+    models: typeof imageModels,
+    preferred: (typeof imageModels)[number] | null
+  ) =>
+    (preferred && isModelOn(preferred) ? preferred : models.find(isModelOn)) ??
+    preferred;
   const canonicalInitialModelId = initialModelId
     ? getCanonicalWorkspaceModelId(initialModelId)
     : null;
@@ -223,14 +238,17 @@ export function BeatCanvasShell({
     initialModelId,
     imageModels,
   });
-  const initialImageModel = getSelectableModel(
+  const initialImageModel = pickEnabledModel(
     imageModels,
-    canonicalInitialModelId ??
-      getDefaultSelectableWorkspaceModel('ai-image')?.id
+    (canonicalInitialModelId
+      ? getSelectableModel(imageModels, canonicalInitialModelId)
+      : null) ?? getDefaultSelectableWorkspaceModel('ai-image')
   );
-  const initialVideoModel = getSelectableModel(
+  const initialVideoModel = pickEnabledModel(
     videoModels,
-    canonicalInitialModelId
+    (canonicalInitialModelId
+      ? getSelectableModel(videoModels, canonicalInitialModelId)
+      : null) ?? getDefaultSelectableWorkspaceModel('ai-video')
   );
 
   const {
@@ -457,9 +475,26 @@ export function BeatCanvasShell({
     };
   }, [uploadFiles]);
 
+  /** Toolbar, shortcuts and menus do not add cards for a module that is off. */
+  const createAllowedDraftCard = useCallback(
+    (input: Parameters<typeof createDraftCard>[0]) => {
+      if (!enabledModules[input.taskType]) {
+        toast.error(
+          studioT(
+            input.taskType === 'image'
+              ? 'messages.imageGenerationOff'
+              : 'messages.videoGenerationOff'
+          )
+        );
+        return null;
+      }
+      return createDraftCard(input);
+    },
+    [createDraftCard, enabledModules, studioT]
+  );
+
   const {
     handleCreatePromptDraft,
-    handleDraftAnalysisDepthChange,
     handleDraftAspectRatioChange,
     handleDraftBackgroundSourceChange,
     handleDraftCharacterOrientationChange,
@@ -470,6 +505,8 @@ export function BeatCanvasShell({
     handleDraftOutputQualityChange,
     handleDraftPromptChange,
     handleDraftQualityChange,
+    handleDraftSettingsCorrect,
+    handleDraftSoundChange,
     handleDraftTaskTypeChange,
     handleDraftVariantChange,
   } = useBeatCanvasDraftActions({
@@ -480,7 +517,7 @@ export function BeatCanvasShell({
     initialImageModelId: initialImageModel?.id ?? null,
     initialVideoModelId: initialVideoModel?.id ?? null,
     studioT,
-    createDraftCard,
+    createDraftCard: createAllowedDraftCard,
     setActiveComposerCardId,
     updateDraftCard,
   });
@@ -523,7 +560,7 @@ export function BeatCanvasShell({
       }
 
       const models = taskType === 'image' ? imageModels : videoModels;
-      const targetModel = getSelectableModel(models, null);
+      const targetModel = getSelectableModel(models.filter(isModelOn), null);
       if (
         !canUseCanvasCardAsGenerationReference({
           sourceCard,
@@ -534,7 +571,7 @@ export function BeatCanvasShell({
         return;
       }
 
-      createDraftCard({
+      createAllowedDraftCard({
         taskType,
         prompt: '',
         referenceCardIds: [sourceCardId],
@@ -542,7 +579,13 @@ export function BeatCanvasShell({
         placementPoint: pagePoint,
       });
     },
-    [canvasCardsRef, createDraftCard, imageModels, videoModels]
+    [
+      canvasCardsRef,
+      createAllowedDraftCard,
+      imageModels,
+      isModelOn,
+      videoModels,
+    ]
   );
 
   const handleCreateGenerationAtPoint = useCallback(
@@ -553,7 +596,7 @@ export function BeatCanvasShell({
       taskType: CanvasCardMediaType;
       pagePoint: { x: number; y: number };
     }) => {
-      createDraftCard({
+      createAllowedDraftCard({
         taskType,
         prompt: '',
         referenceCardIds: [],
@@ -561,7 +604,7 @@ export function BeatCanvasShell({
         connectReferences: false,
       });
     },
-    [createDraftCard]
+    [createAllowedDraftCard]
   );
 
   const handleAttachCanvasReference = useCallback(
@@ -784,21 +827,49 @@ export function BeatCanvasShell({
               card.id
             );
             const knownModels = [...imageModels, ...videoModels];
+            const cardModel = findWorkspaceModelOption(
+              knownModels,
+              card.modelId
+            );
+            const offMessage =
+              isCanvasAnalysisCard(card) ||
+              (card.type !== 'image' && card.type !== 'video')
+                ? null
+                : !enabledModules[card.type]
+                  ? studioT(
+                      card.type === 'image'
+                        ? 'messages.imageGenerationOff'
+                        : 'messages.videoGenerationOff'
+                    )
+                  : cardModel && !isModelOn(cardModel)
+                    ? studioT('messages.modelOff', { model: cardModel.name })
+                    : null;
             return [
               card.id,
               [
+                ...(offMessage ? [offMessage] : []),
                 ...(blockers.length
                   ? [organizationT('templateDraftUnbound')]
                   : []),
-                ...(card.modelId !== VIDEO_ANALYSIS_MODEL_ID &&
-                !knownModels.some((model) => model.id === card.modelId)
-                  ? [organizationT('unavailableModel')]
-                  : []),
+                ...(isCanvasAnalysisCard(card)
+                  ? [studioT('messages.analysisUnavailable')]
+                  : cardModel
+                    ? []
+                    : [organizationT('unavailableModel')]),
               ],
             ];
           })
       ),
-    [canvasCards, canvasOrganization, imageModels, videoModels, organizationT]
+    [
+      canvasCards,
+      canvasOrganization,
+      enabledModules,
+      imageModels,
+      isModelOn,
+      videoModels,
+      organizationT,
+      studioT,
+    ]
   );
   const frontLayerValue = useMemo<BeatCanvasFrontLayerValue>(
     () => ({
@@ -817,7 +888,9 @@ export function BeatCanvasShell({
       canRedoCanvas,
       onUndoCanvas: handleUndoCanvas,
       onRedoCanvas: handleRedoCanvas,
-      onCreateImageDraft: () => handleCreatePromptDraft('image'),
+      enabledModules,
+      onCreateImageDraft: () =>
+        handleCreatePromptDraft(enabledModules.image ? 'image' : 'video'),
       onTextNodeEditStart: recordCanvasHistory,
       onTextNodeChange: (id, patch) => {
         if (canvasCardsRef.current[id]?.kind === 'text') updateCanvasCard(id, patch);
@@ -830,7 +903,6 @@ export function BeatCanvasShell({
       onSelectedCanvasCardIdsChange: handleSelectedCanvasCardIdsChange,
       onActiveComposerCardIdChange: setActiveComposerCardId,
       onDraftPromptChange: handleDraftPromptChange,
-      onDraftAnalysisDepthChange: handleDraftAnalysisDepthChange,
       onDraftTaskTypeChange: handleDraftTaskTypeChange,
       onDraftModelChange: handleDraftModelChange,
       onDraftAspectRatioChange: handleDraftAspectRatioChange,
@@ -842,6 +914,8 @@ export function BeatCanvasShell({
       onDraftVariantChange: handleDraftVariantChange,
       onDraftQualityChange: handleDraftQualityChange,
       onDraftDurationChange: handleDraftDurationChange,
+      onDraftSoundChange: handleDraftSoundChange,
+      onDraftSettingsCorrect: handleDraftSettingsCorrect,
       onDraftLanguageChange: handleDraftLanguageChange,
       onOpenReferencePicker: (draftId, intent) =>
         openUploadPicker({ draftId, intent, mode: 'reference' }),
@@ -853,13 +927,13 @@ export function BeatCanvasShell({
     }),
     [
       activeComposerCardId,
+      enabledModules,
       generationBlockersByCard,
       canUndoCanvas,
       canRedoCanvas,
       canvasCards,
       canvasCopy,
       handleDraftAspectRatioChange,
-      handleDraftAnalysisDepthChange,
       handleDraftBackgroundSourceChange,
       handleDraftCharacterOrientationChange,
       handleDraftDurationChange,
@@ -869,6 +943,8 @@ export function BeatCanvasShell({
       handleDraftOutputQualityChange,
       handleDraftPromptChange,
       handleDraftQualityChange,
+      handleDraftSettingsCorrect,
+      handleDraftSoundChange,
       handleDraftTaskTypeChange,
       handleDraftVariantChange,
       handleGenerateDraft,
@@ -1781,7 +1857,9 @@ export function BeatCanvasShell({
             projectId={projectId}
             disabled={!isWorkspaceReady}
             onUploadMedia={openMediaUploadPicker}
-            onCreateImageDraft={() => handleCreatePromptDraft('image')}
+            onCreateImageDraft={() =>
+              handleCreatePromptDraft(enabledModules.image ? 'image' : 'video')
+            }
             onInsertHistoryAsset={(asset) =>
               insertProjectAsset({ ...asset, projectId })
             }
@@ -1805,7 +1883,7 @@ export function BeatCanvasShell({
                 }}
                 onPreview={handlePreviewSelection}
                 continueVideoLabel={
-                  continuationSelection
+                  continuationSelection && enabledModules.video
                     ? projectAssetsT('continueFromTailFrame')
                     : null
                 }

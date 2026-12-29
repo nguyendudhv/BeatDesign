@@ -1,4 +1,12 @@
-import type { CanvasGenerationMode } from '@/core/beatcanvas/canvas-types';
+import {
+  ALL_GENERATION_MODULES,
+  type GenerationModule,
+  type GenerationModuleSettings,
+} from '@/core/generation-providers/generation-modules';
+import type {
+  CanvasCardMediaType,
+  CanvasGenerationMode,
+} from '@/core/beatcanvas/canvas-types';
 import { cn } from '@/lib/utils';
 import { Check, ChevronDown, ImageIcon, ScanSearch, Video } from 'lucide-react';
 import type { RefObject } from 'react';
@@ -11,11 +19,13 @@ import {
 } from './beatcanvas-composer-utils';
 import type { CanvasLabels } from './beatcanvas-front-layer-context';
 
-const TASK_TYPES: CanvasGenerationMode[] = ['image', 'video', 'analysis'];
+/** Saved analysis cards still show their type, but it cannot be chosen again. */
+const TASK_TYPES: GenerationModule[] = ['image', 'video'];
 
 export function BeatCanvasComposerTypePicker({
   activeDraftId,
   containerRef,
+  enabledModules = ALL_GENERATION_MODULES,
   isDraftBusy,
   isOpen,
   labels,
@@ -25,12 +35,13 @@ export function BeatCanvasComposerTypePicker({
 }: {
   activeDraftId: string;
   containerRef?: RefObject<HTMLDivElement | null>;
+  enabledModules?: GenerationModuleSettings;
   isDraftBusy: boolean;
   isOpen: boolean;
   labels: CanvasLabels;
   onDraftTaskTypeChange: (
     draftId: string,
-    taskType: CanvasGenerationMode
+    taskType: CanvasCardMediaType
   ) => void;
   onOpenChange: (nextOpen: boolean) => void;
   selectedType: CanvasGenerationMode;
@@ -80,14 +91,15 @@ export function BeatCanvasComposerTypePicker({
           onPointerDownCapture={stopComposerEvent}
         >
           <div className="space-y-1">
-            {TASK_TYPES.map((taskType) => {
+            {TASK_TYPES.filter(
+              // A card keeps showing its own type even after it was turned off.
+              (taskType) => enabledModules[taskType] || taskType === selectedType
+            ).map((taskType) => {
               const isSelected = taskType === selectedType;
               const label =
                 taskType === 'image'
                   ? labels.imageModeLabel
-                  : taskType === 'analysis'
-                    ? labels.analysisModeLabel
-                    : labels.videoModeLabel;
+                  : labels.videoModeLabel;
 
               return (
                 <button
@@ -106,8 +118,6 @@ export function BeatCanvasComposerTypePicker({
                 >
                   {taskType === 'image' ? (
                     <ImageIcon className="size-3.5 shrink-0 text-white/60" />
-                  ) : taskType === 'analysis' ? (
-                    <ScanSearch className="size-3.5 shrink-0 text-white/60" />
                   ) : (
                     <Video className="size-3.5 shrink-0 text-white/60" />
                   )}

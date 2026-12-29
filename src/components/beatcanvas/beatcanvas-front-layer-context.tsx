@@ -13,12 +13,11 @@ import type {
 } from '@/core/effects/workspace-models';
 import type {
   CanvasCard,
-  CanvasGenerationMode,
   CanvasCardMediaType,
   CanvasGenerationCard,
 } from '@/core/beatcanvas/canvas-types';
 import type { ReactNode } from 'react';
-import type { VideoAnalysisDepth } from '@/core/effects/video-analysis';
+import type { DraftModelSettings } from '@/core/beatcanvas/composer';
 import { createContext, useContext } from 'react';
 
 /**
@@ -32,12 +31,8 @@ type CanvasLabels = {
   imageModeLabel: string;
   videoModeLabel: string;
   analysisModeLabel: string;
-  analysisModelLabel: string;
-  analysisStandardModelLabel: string;
-  analysisProModelLabel: string;
   analysisPromptPlaceholder: string;
   analyzeLabel: string;
-  analyzingLabel: string;
   createGenerationCardLabel: string;
   createImageGenerationCardLabel: string;
   createVideoGenerationCardLabel: string;
@@ -71,6 +66,7 @@ type CanvasLabels = {
   durationLabel: string;
   characterOrientationLabel: string;
   backgroundSourceLabel: string;
+  soundLabel: string;
   languageLabel: string;
   uploadImageLabel: string;
   uploadVideoLabel: string;
@@ -100,6 +96,8 @@ type CanvasLabels = {
   tokenPortraitLabel: string;
   tokenChineseLabel: string;
   tokenEnglishLabel: string;
+  tokenSoundOnLabel: string;
+  tokenSoundOffLabel: string;
   tokenImageOrientationLabel: string;
   tokenVideoOrientationLabel: string;
   tokenInputImageLabel: string;
@@ -129,6 +127,7 @@ export type BeatCanvasFrontLayerValue = {
   composerPresentation: BeatCanvasComposerPresentation | null;
 
   promptCharacterLimit: number;
+  enabledModules: import('@/core/generation-providers/generation-modules').GenerationModuleSettings;
   canUndoCanvas: boolean;
   canRedoCanvas: boolean;
   onUndoCanvas: () => void;
@@ -165,11 +164,7 @@ export type BeatCanvasFrontLayerValue = {
   onDraftPromptChange: (draftId: string, prompt: string) => void;
   onDraftTaskTypeChange: (
     draftId: string,
-    taskType: CanvasGenerationMode
-  ) => void;
-  onDraftAnalysisDepthChange: (
-    draftId: string,
-    analysisDepth: VideoAnalysisDepth
+    taskType: CanvasCardMediaType
   ) => void;
   onDraftModelChange: (
     draftId: string,
@@ -186,6 +181,11 @@ export type BeatCanvasFrontLayerValue = {
   ) => void;
   onDraftQualityChange: (draftId: string, quality: WorkspaceQualityOption) => void;
   onDraftDurationChange: (draftId: string, duration: WorkspaceDuration) => void;
+  onDraftSoundChange: (draftId: string, sound: boolean) => void;
+  onDraftSettingsCorrect: (
+    draftId: string,
+    corrections: Partial<DraftModelSettings>
+  ) => void;
   onDraftCharacterOrientationChange: (
     draftId: string,
     characterOrientation: WorkspaceCharacterOrientation

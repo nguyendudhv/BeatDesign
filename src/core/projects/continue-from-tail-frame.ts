@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto';
 
 import type { CanvasCard } from '@/core/beatcanvas/canvas-types';
+import { getCompatibleDraftModelSettings } from '@/core/beatcanvas/composer';
 import { ensureCanvasFirstFramePromptDirective } from '@/core/beatcanvas/reference-mentions';
 import { persistExternalCommandWithConflictRetry } from '@/core/commands/conflict-retry';
 import { createCommandId } from '@/core/commands/contracts';
+import {
+  findWorkspaceModelOption,
+  getWorkspaceModelsByType,
+} from '@/core/effects/workspace-models';
+import { getGenwayModelSpec } from '@/core/generation-providers/genway-models';
 import {
   extractProjectVideoFrame,
   removeExtractedProjectVideoFrame,
@@ -11,6 +17,16 @@ import {
 import { loadProjectWithLatestSnapshot } from '@/core/projects/projects';
 
 const DEFAULT_VIDEO_MODEL_ID = 'seedance-2';
+
+const findVideoModel = (modelId: string) =>
+  findWorkspaceModelOption(getWorkspaceModelsByType('ai-video'), modelId);
+
+/** Reuses the model of the source shot only when it can start from a frame. */
+const canContinueWithModel = (modelId: string) => {
+  const model = findVideoModel(modelId);
+  const spec = model ? getGenwayModelSpec(model.id) : null;
+  return Boolean(spec && spec.frames > 0 && !spec.motionControl);
+};
 
 export const createTailContinuationIdentity = ({
   projectId,
@@ -93,7 +109,9 @@ async function continueFromTailFrameOnce({
   const identity = createTailContinuationIdentity({ projectId, commandId });
   const resolvedModelId =
     modelId?.trim() ||
-    (sourceCard?.type === 'video' && sourceCard.modelId) ||
+    (sourceCard?.type === 'video' &&
+      canContinueWithModel(sourceCard.modelId) &&
+      sourceCard.modelId) ||
     DEFAULT_VIDEO_MODEL_ID;
   const resolvedPrompt = ensureCanvasFirstFramePromptDirective(prompt);
   const existingContinuation = state.snapshot.cards.find(
@@ -148,6 +166,24 @@ async function continueFromTailFrameOnce({
     quality: 'standard',
     sourceGenerationId: sourceCard?.sourceGenerationId ?? null,
   };
+  const sourceSettings = {
+    aspectRatio: sourceCard?.aspectRatio ?? '16:9',
+    outputQuality: sourceCard?.outputQuality ?? '720p',
+    duration: sourceCard?.duration ?? '5s',
+    mode: sourceCard?.mode ?? 'quality',
+    variant: sourceCard?.variant ?? 'standard',
+    quality: sourceCard?.quality ?? 'standard',
+    sound: sourceCard?.sound,
+  } as const;
+  const model = findVideoModel(resolvedModelId);
+  const settings = model
+    ? getCompatibleDraftModelSettings({
+        draftCard: sourceSettings,
+        model,
+        imageReferenceCount: 1,
+        prompt: resolvedPrompt,
+      })
+    : sourceSettings;
   const generationCard: CanvasCard = {
     id: generationCardId,
     kind: 'generation',
@@ -160,12 +196,7 @@ async function continueFromTailFrameOnce({
     status: 'idle',
     error: null,
     modelId: resolvedModelId,
-    aspectRatio: sourceCard?.aspectRatio ?? '16:9',
-    outputQuality: sourceCard?.outputQuality ?? '720p',
-    duration: sourceCard?.duration ?? '5s',
-    mode: sourceCard?.mode ?? 'quality',
-    variant: sourceCard?.variant ?? 'standard',
-    quality: sourceCard?.quality ?? 'standard',
+    ...settings,
     sourceGenerationId: null,
   };
 

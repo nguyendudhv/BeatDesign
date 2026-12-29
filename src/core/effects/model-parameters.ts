@@ -12,6 +12,7 @@ export function buildDraftModelParameters(draft: CanvasDraftCard, schema: unknow
     quality: draft.quality,
     ...(draft.type === 'video' ? {
       wmDuration: draft.duration,
+      wmSound: draft.sound,
       language: draft.language,
       mode: draft.mode,
       size: draft.quality,

@@ -91,3 +91,36 @@ test('Canvas never silently drops an attached URL without a project asset', () =
     cards: { external: card }, referenceCardIds: ['external'],
   }), /must be project assets/);
 });
+
+test('a Genway model key is accepted as an alias of the workspace model', () => {
+  const normalize = (modelId: string) =>
+    normalizeAssetFirstGenerationRequest({
+      version: GENERATION_REQUEST_VERSION,
+      projectId: 'project-1',
+      mode: 'video',
+      modelId,
+      prompt: 'A paper boat',
+    }).modelId;
+
+  assert.equal(normalize('seedance-2.0-fast'), 'seedance-2-fast');
+  assert.equal(normalize('seedance-2-fast'), 'seedance-2-fast');
+  assert.equal(normalize('veo-3.1'), 'veo-3.1');
+});
+
+test('video analysis requests get a clear refusal', () => {
+  for (const request of [
+    { mode: 'analysis', modelId: 'video-analysis' },
+    { mode: 'video', modelId: 'video-analysis' },
+  ]) {
+    assert.throws(
+      () =>
+        normalizeAssetFirstGenerationRequest({
+          version: GENERATION_REQUEST_VERSION,
+          projectId: 'project-1',
+          prompt: 'Describe the clip',
+          ...request,
+        }),
+      /Video analysis is not available/
+    );
+  }
+});

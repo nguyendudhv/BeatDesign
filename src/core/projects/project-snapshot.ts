@@ -289,6 +289,7 @@ const normalizeCard = (value: unknown): CanvasCard | null => {
       typeof value.quality === 'string'
         ? (value.quality as CanvasCard['quality'])
         : 'standard',
+    sound: typeof value.sound === 'boolean' ? value.sound : undefined,
     characterOrientation:
       value.characterOrientation === 'image' ||
       value.characterOrientation === 'video'

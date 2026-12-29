@@ -97,8 +97,5 @@ export async function compileAssetFirstGenerationInput({
     ...(imageUrls.length > 0 ? { image_urls: [...new Set(imageUrls)] } : {}),
     ...(videoUrls.length > 0 ? { video_urls: [...new Set(videoUrls)] } : {}),
     ...(audioUrls.length > 0 ? { audio_urls: [...new Set(audioUrls)] } : {}),
-    ...(generation.mode === 'analysis' && videoUrls[0]
-      ? { video_url: videoUrls[0] }
-      : {}),
   };
 }

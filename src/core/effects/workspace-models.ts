@@ -1,3 +1,4 @@
+import { hasFirstFramePromptDirective } from '@/core/beatcanvas/reference-mentions';
 import { buildCreateProjectPath } from '@/core/projects/project-entry';
 import {
   getActiveGenerationProviderId,
@@ -12,6 +13,7 @@ import {
   type WorkspaceDuration,
   type WorkspaceLanguage,
   type WorkspaceModelMode,
+  type WorkspaceModelSettingRule,
   type WorkspaceModelVariant,
   type WorkspaceOutputQuality,
   type WorkspaceQualityOption,
@@ -53,7 +55,6 @@ export type WorkspaceModelOption = {
   supportedDurations?: WorkspaceDuration[];
   defaultAspectRatio?: WorkspaceAspectRatio;
   supportedAspectRatios?: WorkspaceAspectRatio[];
-  referenceOnlyAspectRatios?: WorkspaceAspectRatio[];
   defaultOutputQuality?: WorkspaceOutputQuality;
   supportedOutputQualities?: WorkspaceOutputQuality[];
   defaultQuality?: WorkspaceQualityOption;
@@ -66,11 +67,14 @@ export type WorkspaceModelOption = {
   characterOrientationOptions?: WorkspaceCharacterOrientation[];
   defaultBackgroundSource?: WorkspaceBackgroundSource;
   backgroundSourceOptions?: WorkspaceBackgroundSource[];
+  defaultSound?: boolean;
+  settingRules?: WorkspaceModelSettingRule[];
   available?: boolean;
   supportsFramePair?: boolean;
   supportsSourceVideo?: boolean;
   supportsReferenceAudio?: boolean;
   requiresImageInput?: boolean;
+  requiresVideoInput?: boolean;
   supportsSeed?: boolean;
   maxReferenceImages?: number;
   maxSourceVideos?: number;
@@ -120,9 +124,6 @@ const toWorkspaceModelOption = (
     supportedAspectRatios: entry.supportedAspectRatios
       ? [...entry.supportedAspectRatios]
       : undefined,
-    referenceOnlyAspectRatios: entry.referenceOnlyAspectRatios
-      ? [...entry.referenceOnlyAspectRatios]
-      : undefined,
     defaultOutputQuality: entry.defaultOutputQuality,
     supportedOutputQualities: entry.supportedOutputQualities
       ? [...entry.supportedOutputQualities]
@@ -147,12 +148,15 @@ const toWorkspaceModelOption = (
     backgroundSourceOptions: entry.backgroundSourceOptions
       ? [...entry.backgroundSourceOptions]
       : undefined,
+    defaultSound: entry.defaultSound,
+    settingRules: entry.settingRules,
     supportsFramePair: mediaSchema.image.slots.some(
       (slot) => slot.kind === 'last-frame'
     ),
     supportsSourceVideo: mediaSchema.video.max > 0,
     supportsReferenceAudio: mediaSchema.audio.max > 0,
     requiresImageInput: entry.requiresImageInput,
+    requiresVideoInput: entry.requiresVideoInput,
     supportsSeed: entry.supportsSeed,
     maxReferenceImages: mediaSchema.image.max,
     maxSourceVideos: mediaSchema.video.max,
@@ -208,16 +212,56 @@ export const getWorkspaceModelsByType = (
   return workspaceType === 'ai-image' ? IMAGE_MODELS : VIDEO_MODELS;
 };
 
-export const getWorkspaceAspectRatioOptions = ({
+/**
+ * Resolutions and sound values the model accepts together with the current
+ * sound choice and attached images. `soundOptions` is empty for models without
+ * a sound choice.
+ */
+export const getWorkspaceModelSettingOptions = ({
   model,
-  hasImageReferences,
+  sound,
+  imageReferenceCount,
+  prompt,
 }: {
   model: WorkspaceModelOption | null;
-  hasImageReferences: boolean;
-}): WorkspaceAspectRatio[] => [
-  ...(model?.supportedAspectRatios ?? []),
-  ...(hasImageReferences ? (model?.referenceOnlyAspectRatios ?? []) : []),
-];
+  sound?: boolean;
+  imageReferenceCount: number;
+  prompt: string;
+}): { outputQualities: WorkspaceOutputQuality[]; soundOptions: boolean[] } => {
+  const imageRules = (model?.settingRules ?? []).filter(
+    ({ when }) =>
+      (when === 'last-frame' && imageReferenceCount > 1) ||
+      (when === 'reference-or-last-frame' &&
+        (imageReferenceCount > 1 ||
+          (imageReferenceCount === 1 && !hasFirstFramePromptDirective(prompt))))
+  );
+  const soundOptions =
+    model?.defaultSound === undefined
+      ? []
+      : [true, false].filter((value) =>
+          imageRules.every(
+            (rule) => rule.sound === undefined || rule.sound === value
+          )
+        );
+  const requestedSound = sound ?? model?.defaultSound;
+  const isSoundOn =
+    requestedSound === true && soundOptions.includes(requestedSound);
+  const activeRules = [
+    ...imageRules,
+    ...(model?.settingRules ?? []).filter(
+      ({ when }) => when === 'sound-on' && isSoundOn
+    ),
+  ];
+
+  return {
+    outputQualities: (model?.supportedOutputQualities ?? []).filter((quality) =>
+      activeRules.every(
+        (rule) => !rule.outputQualities || rule.outputQualities.includes(quality)
+      )
+    ),
+    soundOptions,
+  };
+};
 
 export const getCanonicalWorkspaceModelId = (modelId: string): string =>
   WORKSPACE_MODEL_ALIASES[modelId] ?? modelId;

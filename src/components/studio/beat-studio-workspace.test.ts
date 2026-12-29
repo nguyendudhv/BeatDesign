@@ -47,16 +47,10 @@ test('studio keeps the original wide composer and a project generation feed', ()
   assert.match(startHereSource, /t\('selectIdea', \{ title \}\)/);
   assert.doesNotMatch(startHereSource, />\s*Create Here\s*</);
   assert.match(studioSource, /fetchProjectGenerations/);
-  assert.match(studioSource, /VIDEO_ANALYSIS_MODEL_ID/);
-  assert.match(composerSource, /value: 'analysis'/);
-  assert.match(composerSource, /accept="\.mp4,\.mov,video\/mp4,video\/quicktime"/);
-  assert.match(composerSource, /standardModel/);
-  assert.match(composerSource, /proModel/);
   assert.doesNotMatch(composerSource, /workflowLabel/);
   assert.doesNotMatch(composerSource, /tokenBudget/);
   assert.doesNotMatch(composerSource, /fileRequired/);
   assert.doesNotMatch(studioSource, /analysisOutputTokens/);
-  assert.match(feedSource, /selected\.resultText/);
 });
 
 test('studio model selector follows the selected model name width', () => {
@@ -64,4 +58,12 @@ test('studio model selector follows the selected model name width', () => {
     composerSource,
     /ariaLabel=\{studioT\('messages.modelPickerLabel'\)\}[\s\S]*?triggerClassName="w-fit max-w-full"/
   );
+});
+
+test('studio offers no video analysis but keeps saved reports readable', () => {
+  assert.doesNotMatch(studioSource, /analysis/i);
+  assert.doesNotMatch(composerSource, /value: 'analysis'/);
+  assert.doesNotMatch(composerSource, /type="file"/);
+  assert.match(feedSource, /selected\.resultText/);
+  assert.match(feedSource, /disabled=\{isAnalysis\}/);
 });

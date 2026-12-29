@@ -18,9 +18,9 @@ test('maps a stored generation onto the studio feed card', () => {
       mode: 'fast',
       aspect_ratio: '9:16',
       wmOutputQuality: '1k',
-      image_urls: ['https://media.beatapi.io/inputs/ref.png'],
+      image_urls: ['https://media.example.com/inputs/ref.png'],
     },
-    output: { result_url: 'https://media.beatapi.io/outputs/gen-1.mp4' },
+    output: { result_url: 'https://media.example.com/outputs/gen-1.mp4' },
     error: null,
     createdAt: new Date('2026-08-22T00:00:00.000Z'),
   });
@@ -28,12 +28,12 @@ test('maps a stored generation onto the studio feed card', () => {
   assert.equal(item.modelId, 'veo-3.1');
   assert.equal(item.modelName, 'Veo 3.1');
   assert.equal(item.mediaType, 'video');
-  assert.equal(item.resultUrl, 'https://media.beatapi.io/outputs/gen-1.mp4');
+  assert.equal(item.resultUrl, 'https://media.example.com/outputs/gen-1.mp4');
   assert.equal(item.prompt, 'A quiet coastal village');
   assert.equal(item.paramsLabel, 'Fast · 9:16 · 1K');
   assert.equal(item.aspectRatio, '9:16');
   assert.deepEqual(item.referenceImages, [
-    'https://media.beatapi.io/inputs/ref.png',
+    'https://media.example.com/inputs/ref.png',
   ]);
 });
 
@@ -44,7 +44,7 @@ test('maps video analysis text, depth, and source video onto the studio feed', (
     submittedPrompt: 'Find continuity issues',
     effectId: VIDEO_ANALYSIS_EFFECT_ID,
     input: {
-      video_url: 'https://media.beatapi.io/inputs/review.mp4',
+      video_url: 'https://media.example.com/inputs/review.mp4',
       analysis_depth: 'deep',
       max_output_tokens: 4096,
     },
@@ -58,7 +58,7 @@ test('maps video analysis text, depth, and source video onto the studio feed', (
   assert.equal(item.resultText, 'One continuity issue at 00:12.');
   assert.equal(item.paramsLabel, null);
   assert.deepEqual(item.referenceVideos, [
-    'https://media.beatapi.io/inputs/review.mp4',
+    'https://media.example.com/inputs/review.mp4',
   ]);
 });
 
@@ -80,4 +80,43 @@ test('keeps the latest limited generations in chronological feed order', () => {
   ]);
 
   assert.deepEqual(items.map((item) => item.id), ['older', 'newest']);
+});
+
+test('an unfinished task is shown as failed only when its provider is gone', () => {
+  const toItem = (providerId: string, status: string) =>
+    toProjectGenerationItem({
+      id: 'gen-1',
+      status,
+      submittedPrompt: 'A quiet coastal village',
+      effectId: 9,
+      input: { _provider: { id: providerId, modelId: 'seedance-2' } },
+      output: null,
+      error: null,
+      createdAt: '2026-08-23T00:00:00.000Z',
+    });
+
+  const removed = toItem('beatapi', 'processing');
+  assert.equal(removed.status, 'failed');
+  assert.match(removed.error ?? '', /no longer available/);
+
+  assert.equal(toItem('genway', 'processing').status, 'processing');
+  assert.equal(toItem('genway', 'processing').error, null);
+  assert.equal(toItem('beatapi', 'succeeded').status, 'succeeded');
+});
+
+test('reads the quality and sound a generation was made with', () => {
+  const item = toProjectGenerationItem({
+    id: 'gen-1',
+    status: 'succeeded',
+    submittedPrompt: null,
+    effectId: 21,
+    input: { quality: 'high', wmSound: false },
+    output: null,
+    error: null,
+    createdAt: '2026-08-23T00:00:00.000Z',
+  });
+
+  assert.equal(item.modelId, 'seedance-2-fast');
+  assert.equal(item.quality, 'high');
+  assert.equal(item.sound, false);
 });

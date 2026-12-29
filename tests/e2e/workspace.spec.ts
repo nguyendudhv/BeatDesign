@@ -45,7 +45,7 @@ for (const type of ['image', 'video'] as const) {
     const draft = {
       id: 'qa-latest-draft', kind: 'generation', type, name: 'Latest take QA', url: null,
       prompt: 'Local version selection test', referenceCardIds: [], workflowTemplateId: null,
-      status: 'idle', error: null, modelId: type === 'image' ? 'gpt-image-2.5-flare' : 'seedance-2.0',
+      status: 'idle', error: null, modelId: type === 'image' ? 'gpt-image-2.6-flare' : 'seedance-2.0',
       aspectRatio: '16:9', outputQuality: '720p', duration: '8s', mode: 'quality',
       variant: 'standard', quality: 'standard', sourceGenerationId: null,
     };
@@ -98,7 +98,7 @@ for (const type of ['image', 'video'] as const) {
 
 test('Canvas UI commands and MCP edits share durable state; unchanged polling is lightweight', async ({ page, request }) => {
   const id = await project(request, 'Canvas concurrency QA');
-  const initial = { id: 'qa-draft', kind: 'generation', type: 'image', name: 'QA draft', prompt: 'Original prompt', modelId: 'gpt-image-2.5-flare' };
+  const initial = { id: 'qa-draft', kind: 'generation', type: 'image', name: 'QA draft', prompt: 'Original prompt', modelId: 'gpt-image-2.6-flare' };
   await mcp(request, 'bdesign_canvas_apply', { projectId: id, operations: [{ type: 'upsert_card', card: initial, frame: { x: 200, y: 160, w: 360, h: 300 } }] });
   const writes: string[] = [];
   const reads: string[] = [];
@@ -204,23 +204,24 @@ test('Studio model picker and MCP discovery expose the updated catalog', async (
   const id = await project(request, 'Model catalog QA');
   await page.goto(`/studio/${id}`);
   await page.getByRole('button', { name: 'Model', exact: true }).click();
-  for (const name of ['Nano Banana 2.1', 'Seedream 5 Lite', 'Qwen Image 2.1']) {
+  for (const name of ['Muse Image', 'Seedream 5.0 Lite', 'Seedream 5.5']) {
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
-  await page.getByText('Qwen Image 2.1', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Model', exact: true })).toContainText('Qwen Image 2.1');
+  await page.getByText('Seedream 5.5', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Model', exact: true })).toContainText('Seedream 5.5');
   await page.getByRole('button', { name: 'Media type' }).click();
   await page.getByRole('option', { name: 'Video', exact: true }).click();
   await page.getByRole('button', { name: 'Model', exact: true }).click();
-  for (const name of ['MiniMax H3 Fast', 'MiniMax H3 Normal', 'Kling 4']) {
+  for (const name of ['Muse Video', 'Veo 3.1 Lite', 'Kling 4.0']) {
     await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('option', { name: /HappyHorse|Motion Control/i })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /HappyHorse|MiniMax|Wan 3|Motion Control/i })).toHaveCount(0);
   const discovery = JSON.stringify(await mcp(request, 'bdesign_generation_models', { kind: 'video' }));
   expect(discovery).toContain('kling-v4');
-  expect(discovery).toContain('minimax-h3-normal');
+  expect(discovery).toContain('muse-video');
+  expect(discovery).toContain('kling-3-motion-control');
   expect(discovery).not.toContain('happyhorse');
-  expect(discovery).not.toContain('motion-control');
+  expect(discovery).not.toContain('minimax');
 });
 
 for (const locale of ['en', 'zh', 'ja'] as const) {
@@ -229,8 +230,8 @@ for (const locale of ['en', 'zh', 'ja'] as const) {
     await page.goto(`${locale === 'en' ? '' : `/${locale}`}/studio/${id}`);
     const modelLabel = { en: 'Model', zh: '模型', ja: 'モデル' }[locale];
     await page.getByRole('button', { name: modelLabel, exact: true }).click();
-    await page.getByRole('option', { name: 'Qwen Image 2.1', exact: true }).click();
-    await expect(page.getByRole('button', { name: modelLabel, exact: true })).toContainText('Qwen Image 2.1');
+    await page.getByRole('option', { name: 'Seedream 5.5', exact: true }).click();
+    await expect(page.getByRole('button', { name: modelLabel, exact: true })).toContainText('Seedream 5.5');
     await expect(page.locator('textarea').first()).toBeVisible();
   });
 }

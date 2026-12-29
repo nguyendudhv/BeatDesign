@@ -32,7 +32,7 @@ async function updateViaMcp(request: APIRequestContext, id: string, revision: nu
 test('project settings upload a persistent cover and share revisions with MCP', async ({ page, request }) => {
   const serverModuleRequests: string[] = [];
   page.on('request', (req) => {
-    if (/\/src\/(core\/db\/|modules\/config\/|core\/adapters\/beatapi-adapter)/.test(req.url())) serverModuleRequests.push(req.url());
+    if (/\/src\/(core\/db\/|modules\/config\/|core\/adapters\/genway-adapter)/.test(req.url())) serverModuleRequests.push(req.url());
   });
   const id = await createProject(request, 'Settings QA');
   await page.goto(`/canvas/${id}`);

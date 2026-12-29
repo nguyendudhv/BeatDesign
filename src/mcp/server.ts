@@ -42,11 +42,14 @@ import { resolveOutputMedia } from '@/core/effects/output-media';
 import { listProjectGenerations } from '@/core/effects/project-generations';
 import { getGenerationById } from '@/core/effects/record-generation';
 import { resolveVideoAnalysisText } from '@/core/effects/video-analysis';
+import { getCanonicalWorkspaceModelId } from '@/core/effects/workspace-models';
 import {
   getGenerationModelDescriptor,
   listGenerationModelDescriptors,
+  preflightAssetFirstGeneration,
   submitAssetFirstGeneration,
 } from '@/core/generation-providers';
+import { readGenerationModules } from '@/core/generation-providers/generation-modules-store';
 import {
   createProject,
   getActiveProject,
@@ -70,6 +73,7 @@ import {
   type BeatDesignWorkspaceHandoff,
 } from './workspace-handoff';
 import {
+  assertGenerationIsOffered,
   buildCanvasGenerationStatusOperations,
   prepareCanvasGenerationSubmission,
   runCanvasGenerationSubmissionOnce,
@@ -143,7 +147,7 @@ class BeatDesignMcpToolError extends Error {
     super(
       typeof details.error === 'string'
         ? details.error
-        : `BeatAPI request failed with status ${status}.`
+        : `Generation request failed with status ${status}.`
     );
     this.name = 'BeatDesignMcpToolError';
     this.status = status;
@@ -896,7 +900,7 @@ export function createBeatDesignMcpServer() {
     'bdesign_canvas_continue_from_tail',
     {
       description:
-        'Extract the tail frame of a video, place it on Canvas, and create a continuation generation node. The returned prompt explicitly maps @Image1 as the first frame; submit the image as a normal reference.',
+        'Extract the tail frame of a video, place it on Canvas, and create a continuation generation node for a model that accepts a first frame. The returned prompt explicitly maps @Image1 as the first frame; submit the image as a normal reference.',
       inputSchema: commandMetadataSchema.extend({
         projectId: idSchema.optional(),
         sourceCardId: idSchema.optional(),
@@ -937,25 +941,37 @@ export function createBeatDesignMcpServer() {
     'bdesign_generation_models',
     {
       description: 'List logical generation models and their current parameter/reference capabilities.',
-      inputSchema: z.object({ kind: z.enum(['image', 'video', 'analysis']).optional() }),
+      inputSchema: z.object({ kind: z.enum(['image', 'video']).optional() }),
       annotations: { readOnlyHint: true },
     },
-    withToolErrors(({ kind }) =>
-      listGenerationModelDescriptors().filter((model) => !kind || model.kind === kind)
-    )
+    withToolErrors(async ({ kind }) => {
+      const modules = await readGenerationModules();
+      return listGenerationModelDescriptors().filter(
+        (model) =>
+          (!kind || model.kind === kind) &&
+          (model.kind === 'analysis' ||
+            (modules[model.kind] && !modules.disabledModels.includes(model.id)))
+      );
+    })
   );
 
   server.registerTool(
     'bdesign_generation_model_get',
     {
-      description: 'Read one logical model, including defaults and accepted parameters.',
+      description: 'Read one logical model, including defaults and accepted parameters. Accepts the BeatDesign model id or the Genway model key.',
       inputSchema: z.object({ modelId: idSchema }),
       annotations: { readOnlyHint: true },
     },
-    withToolErrors(({ modelId }) => {
-      const model = getGenerationModelDescriptor(modelId);
+    withToolErrors(async ({ modelId }) => {
+      const model = getGenerationModelDescriptor(
+        getCanonicalWorkspaceModelId(modelId)
+      );
       if (!model) throw new Error('Generation model not found.');
-      return model;
+      if (model.kind === 'analysis') return model;
+      const modules = await readGenerationModules();
+      return modules[model.kind] && !modules.disabledModels.includes(model.id)
+        ? model
+        : { ...model, available: false };
     })
   );
 
@@ -966,7 +982,9 @@ export function createBeatDesignMcpServer() {
       inputSchema: commandMetadataSchema.extend({
         projectId: idSchema.optional(),
         sourceCardId: idSchema,
-        mode: z.enum(['image', 'video', 'analysis']),
+        mode: z
+          .enum(['image', 'video', 'analysis'])
+          .describe('Use image or video. Video analysis is no longer available.'),
         modelId: idSchema,
         prompt: z.string().max(20_000),
         references: z.array(generationReferenceSchema).max(20).default([]),
@@ -975,6 +993,7 @@ export function createBeatDesignMcpServer() {
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     withToolErrors(async (input) => {
+      assertGenerationIsOffered(input);
       const project = await resolveScopedProject(input.projectId);
       const commandId = input.commandId ?? input.idempotencyKey ?? createCommandId();
       const stableRequestKey = input.idempotencyKey ?? commandId;
@@ -985,7 +1004,9 @@ export function createBeatDesignMcpServer() {
             projectId: project.id,
           });
           if (!state) throw new Error('Project not found.');
-          const descriptor = getGenerationModelDescriptor(input.modelId);
+          const descriptor = getGenerationModelDescriptor(
+            getCanonicalWorkspaceModelId(input.modelId)
+          );
           if (!descriptor) throw new Error('Generation model not found.');
           const outputCardId = `output:${commandId}`;
           const plan = prepareCanvasGenerationSubmission({
@@ -1003,6 +1024,10 @@ export function createBeatDesignMcpServer() {
             generationRunId: `run:${commandId}`,
             capturedAt: new Date().toISOString(),
           });
+          const generation = { ...plan.request, projectId: project.id };
+          // Refuse before placing anything, so a request that cannot be sent
+          // leaves no failed output card behind.
+          await preflightAssetFirstGeneration(generation);
           const placed = await executeExternalCommand({
             projectId: project.id,
             commandId: `${commandId}:place`,
@@ -1016,7 +1041,7 @@ export function createBeatDesignMcpServer() {
           try {
             result = await submitAssetFirstGeneration({
               origin: 'mcp',
-              generation: { ...plan.request, projectId: project.id },
+              generation,
             });
           } catch (error) {
             await persistGenerationCanvasStatus({

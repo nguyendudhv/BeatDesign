@@ -13,40 +13,8 @@ import {
   getWorkspaceEffectRegistryEntryByEffectId,
 } from './effect-registry';
 import { getWorkspaceMediaSchema } from './workspace-media';
-import {
-  VIDEO_ANALYSIS_MODEL_ID,
-} from './video-analysis';
 
 export type RegisteredEffect = EffectRecord;
-
-const buildVideoAnalysisEffect = (
-  binding: GenerationProviderModelBinding,
-  providerId = getActiveGenerationProviderId()
-): RegisteredEffect => {
-  const provider = getGenerationProvider(providerId);
-  return {
-    id: binding.effectId,
-    name: 'Video Analysis',
-    type: 3,
-    model: binding.upstreamModelId,
-    version: null,
-    linkName: VIDEO_ANALYSIS_MODEL_ID,
-    description: `${provider?.label ?? providerId} asynchronous video analysis`,
-    platform: binding.modelId,
-    api: null,
-    provider: providerId,
-    inputSchema: {
-      prompt: { type: 'string', required: true },
-      video_url: { type: 'string', required: true },
-      analysis_depth: {
-        type: 'enum',
-        required: false,
-        values: ['standard', 'deep'],
-      },
-      max_output_tokens: { type: 'number', required: false },
-    },
-  };
-};
 
 const optionalAnyField = { type: 'any', required: false } as const;
 
@@ -112,6 +80,9 @@ const buildInputSchema = (entry: WorkspaceEffectRegistryEntry) => {
       values: entry.backgroundSourceOptions,
     };
   }
+  if (entry.defaultSound !== undefined) {
+    schema.wmSound = { type: 'boolean', required: false };
+  }
   if (entry.requiresSourceVideoDuration) {
     schema.sourceVideoDurationSeconds = optionalAnyField;
   }
@@ -124,7 +95,9 @@ const buildInputSchema = (entry: WorkspaceEffectRegistryEntry) => {
       : optionalAnyField;
   }
   if (mediaSchema && mediaSchema.video.max > 0) {
-    schema.video_urls = optionalAnyField;
+    schema.video_urls = entry.requiresVideoInput
+      ? { type: 'any', required: true }
+      : optionalAnyField;
   }
   if (mediaSchema && mediaSchema.audio.max > 0) {
     schema.audio_urls = optionalAnyField;
@@ -148,7 +121,7 @@ export const toRegisteredEffect = (
     type: isImage ? 2 : 1,
     model: binding.upstreamModelId,
     version: null,
-    linkName: entry.routeSlug ?? entry.id,
+    linkName: entry.id,
     description: `${provider.label} ${entry.name}`,
     platform: provider.id,
     api: null,
@@ -159,9 +132,6 @@ export const toRegisteredEffect = (
 
 export const listRegisteredEffects = (): RegisteredEffect[] =>
   getActiveGenerationProvider().modelBindings.flatMap((binding) => {
-    if (binding.modelId === VIDEO_ANALYSIS_MODEL_ID) {
-      return [buildVideoAnalysisEffect(binding)];
-    }
     const entry = WORKSPACE_EFFECT_REGISTRY.find(
       (candidate) => candidate.id === binding.modelId
     );
@@ -174,9 +144,6 @@ export const getRegisteredEffectById = (
 ): RegisteredEffect | null => {
   const binding = getGenerationModelBindingByEffectId({ effectId: id, providerId });
   if (!binding) return null;
-  if (binding.modelId === VIDEO_ANALYSIS_MODEL_ID) {
-    return buildVideoAnalysisEffect(binding, providerId);
-  }
   const entry = getWorkspaceEffectRegistryEntryByEffectId(id, providerId);
   return entry ? toRegisteredEffect(entry, binding, providerId) : null;
 };
