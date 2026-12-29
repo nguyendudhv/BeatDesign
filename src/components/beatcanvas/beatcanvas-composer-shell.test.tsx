@@ -77,6 +77,7 @@ const labels = {
   soundLabel: 'Sound',
   languageLabel: 'Language',
   uploadImageLabel: 'Upload image',
+  addReferenceLabel: 'Add image or video reference',
   uploadVideoLabel: 'Upload video',
   generateLabel: 'Generate',
   regenerateLabel: 'Regenerate',

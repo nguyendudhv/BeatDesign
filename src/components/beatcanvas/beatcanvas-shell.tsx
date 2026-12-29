@@ -1622,6 +1622,13 @@ export function BeatCanvasShell({
           targetGenerationMode: targetCard.generationMode,
         })
         ) {
+          if (sourceCard.type === 'video' && targetModel) {
+            toast.error(
+              studioT('messages.videoReferenceUnsupported', {
+                model: targetModel.name,
+              })
+            );
+          }
           return;
         }
 
@@ -1645,6 +1652,7 @@ export function BeatCanvasShell({
     createConnectorBetweenCards,
     canvasCardsRef,
     imageModels,
+    studioT,
     updateDraftCard,
     videoModels,
   ]);

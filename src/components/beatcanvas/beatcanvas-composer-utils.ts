@@ -170,6 +170,36 @@ export const resolveAnchoredComposerPosition = ({
   };
 };
 
+/** Opens a composer popover downwards when the canvas has no room above it. */
+export const resolveComposerPopoverPlacement = ({
+  triggerTop,
+  triggerBottom,
+  boundsTop,
+  boundsBottom,
+  preferredHeight,
+  gap = 8,
+  edgeInset = 8,
+}: {
+  triggerTop: number;
+  triggerBottom: number;
+  boundsTop: number;
+  boundsBottom: number;
+  preferredHeight: number;
+  gap?: number;
+  edgeInset?: number;
+}) => {
+  const above = triggerTop - boundsTop - gap - edgeInset;
+  const below = boundsBottom - triggerBottom - gap - edgeInset;
+  const openBelow = above < preferredHeight && below > above;
+  return {
+    openBelow,
+    maxHeight: Math.max(
+      0,
+      Math.min(preferredHeight, openBelow ? below : above)
+    ),
+  };
+};
+
 export const resolveComposerFocusLayout = ({
   frameHeight,
   viewportHeight,

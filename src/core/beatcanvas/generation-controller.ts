@@ -255,6 +255,15 @@ export const buildGenerationEffectInput = async ({
   ) {
     throw new Error(translate('messages.imageReferencesPending'));
   }
+  // Only cards with a file are sent, so an unfinished video node would be left
+  // out without a word and the result paid for without it.
+  if (
+    pendingPlannedReferences.some(
+      (referenceCard) => referenceCard.type === 'video'
+    )
+  ) {
+    throw new Error(translate('messages.videoReferencesPending'));
+  }
 
   const mediaReferences = draftCard.referenceCardIds.flatMap((cardId) => {
     const card = canvasCards[cardId];

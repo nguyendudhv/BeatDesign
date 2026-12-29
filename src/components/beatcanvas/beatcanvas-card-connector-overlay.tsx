@@ -103,26 +103,16 @@ export function CardConnectorOverlay() {
       const targetCard = findCardShapeAtPoint(point, drag.sourceId);
 
       if (targetCard) {
-        // Determine target side based on where the cursor is relative to target card center
-        const targetBounds = editor.getShapePageBounds(targetCard.id);
-        if (targetBounds) {
-          const targetSide: Side =
-            point.x < (targetBounds.minX + targetBounds.maxX) / 2
-              ? 'input'
-              : 'output';
-
-          // Only connect output→input
-          if (drag.sourceSide === 'output' && targetSide === 'input') {
-            // Dispatch custom event for the canvas graph to handle
-            window.dispatchEvent(
-              new CustomEvent('beatcanvas:connect-cards', {
-                detail: {
-                  sourceCardId: drag.sourceId,
-                  targetCardId: targetCard.id,
-                },
-              })
-            );
-          }
+        // A line starts at an output, so it can be dropped anywhere on a card.
+        if (drag.sourceSide === 'output') {
+          window.dispatchEvent(
+            new CustomEvent('beatcanvas:connect-cards', {
+              detail: {
+                sourceCardId: drag.sourceId,
+                targetCardId: targetCard.id,
+              },
+            })
+          );
         }
       } else if (drag.sourceSide === 'output') {
         setCreateMenu({

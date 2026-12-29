@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   resolveAnchoredComposerPosition,
   resolveComposerFocusLayout,
+  resolveComposerPopoverPlacement,
 } from './beatcanvas-composer-utils';
 
 test('anchors the composer directly below the active frame', () => {
@@ -59,5 +60,44 @@ test('reduces zoom only when the frame and composer do not fit vertically', () =
       zoomSteps: [0.2, 0.4, 0.6, 0.8, 1],
     }),
     { zoom: 1, verticalPageOffset: 77 }
+  );
+});
+
+test('a composer popover opens upwards while the canvas has room there', () => {
+  assert.deepEqual(
+    resolveComposerPopoverPlacement({
+      triggerTop: 600,
+      triggerBottom: 628,
+      boundsTop: 56,
+      boundsBottom: 700,
+      preferredHeight: 360,
+    }),
+    { openBelow: false, maxHeight: 360 }
+  );
+});
+
+test('a composer popover opens downwards near the top of the canvas', () => {
+  assert.deepEqual(
+    resolveComposerPopoverPlacement({
+      triggerTop: 80,
+      triggerBottom: 108,
+      boundsTop: 56,
+      boundsBottom: 700,
+      preferredHeight: 360,
+    }),
+    { openBelow: true, maxHeight: 360 }
+  );
+});
+
+test('a composer popover shrinks to the larger side when neither fits', () => {
+  assert.deepEqual(
+    resolveComposerPopoverPlacement({
+      triggerTop: 300,
+      triggerBottom: 328,
+      boundsTop: 56,
+      boundsBottom: 500,
+      preferredHeight: 360,
+    }),
+    { openBelow: false, maxHeight: 228 }
   );
 });

@@ -58,6 +58,7 @@ export function useCanvasComposerLabels(): CanvasLabels {
       soundLabel: studioT('canvas.composer.sound'),
       languageLabel: studioT('canvas.composer.language'),
       uploadImageLabel: studioT('actions.uploadImage'),
+      addReferenceLabel: studioT('canvas.composer.addReference'),
       uploadVideoLabel: studioT('actions.uploadVideo'),
       fromCanvasLabel: studioT('canvas.composer.fromCanvas'),
       currentReferencesLabel: studioT('canvas.composer.currentReferences'),

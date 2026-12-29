@@ -148,6 +148,7 @@ Codex / Claude Code / Other Agent
 
 ### Studio / Canvas
 
+- 视频节点可添加视频参考（仅 `muse-video`，最多 5 个；动作控制模型为 1 个）：上传视频、从画布选择已有结果，或从源节点右侧圆点拖线到目标节点任意位置。源节点尚无结果时不会提交，避免静默丢失参考并扣费。Genway 要求 MP4/MOV、单段 4–30 秒、合计不超过 30 秒，应用内不做预检。已用本地模拟 Genway 做浏览器验证，未做付费调用。
 - Studio 图片、视频生成。
 - React Flow 节点 Canvas。
 - 图片、视频、音频 Asset Node。

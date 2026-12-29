@@ -34,6 +34,54 @@ test('row variant renders an icon-only compact reference upload control', () => 
   assert.doesNotMatch(html, /h-8 w-8/);
 });
 
+test('a model that takes images and videos does not label the control as image only', () => {
+  const html = renderToStaticMarkup(
+    <BeatCanvasComposerReferencePicker
+      activeDraftId="draft-1"
+      isDraftBusy={false}
+      isOpen={false}
+      labels={{ ...labels, addReferenceLabel: 'Add image or video reference' }}
+      onOpenChange={() => {}}
+      onOpenReferencePicker={() => {}}
+      options={[
+        { intent: 'image', remaining: 20 },
+        { intent: 'video', remaining: 5 },
+      ]}
+      primaryIntent="image"
+      variant="row"
+    />
+  );
+
+  assert.match(html, /aria-label="Add image or video reference"/);
+});
+
+test('every attached reference wraps into view instead of scrolling out of sight', () => {
+  const html = renderToStaticMarkup(
+    <BeatCanvasComposerReferencePicker
+      activeDraftId="draft-1"
+      currentReferenceCards={Array.from({ length: 10 }, (_, index) => ({
+        id: `asset-${index + 1}`,
+        name: `Sheet ${index + 1}`,
+        type: 'image' as const,
+        thumbnailUrl: null,
+        alias: `@Image${index + 1}`,
+      }))}
+      isDraftBusy={false}
+      isOpen={false}
+      labels={labels}
+      onOpenChange={() => {}}
+      onOpenReferencePicker={() => {}}
+      options={[{ intent: 'image', remaining: 10 }]}
+      primaryIntent="image"
+      variant="row"
+    />
+  );
+
+  assert.match(html, />@Image10</);
+  assert.match(html, /flex-wrap/);
+  assert.doesNotMatch(html, /overflow-x-auto/);
+});
+
 test('open picker lists attached and canvas reference cards', () => {
   const html = renderToStaticMarkup(
     <BeatCanvasComposerReferencePicker

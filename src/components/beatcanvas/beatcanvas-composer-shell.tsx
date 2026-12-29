@@ -162,7 +162,7 @@ export function BeatCanvasComposerShell({
             {renderedPromptAccessory ? (
               <div
                 data-composer-reference-row
-                className="mb-1.5 flex min-h-7 min-w-0 items-center pl-2"
+                className="mb-1.5 flex min-h-7 min-w-0 items-end pl-2"
               >
                 {renderedPromptAccessory}
               </div>

@@ -1,13 +1,14 @@
 import { cn } from '@/lib/utils';
 import type { CanvasGenerationCard } from '@/core/beatcanvas/canvas-types';
-import { ChevronDown, GripVertical, ImagePlus, FileText, Music, Video, X } from 'lucide-react';
-import { useState, type RefObject } from 'react';
+import { ChevronDown, GripVertical, ImagePlus, FileText, Music, Paperclip, Video, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import {
   composerFloatingPanelClassName,
   composerSectionLabelClassName,
   getComposerOptionRowClassName,
   stopComposerEvent,
+  resolveComposerPopoverPlacement,
 } from './beatcanvas-composer-utils';
 import type { CanvasLabels } from './beatcanvas-front-layer-context';
 
@@ -74,91 +75,121 @@ export function BeatCanvasComposerReferencePicker({
     primaryIntent === 'video'
       ? labels.uploadVideoLabel
       : labels.uploadImageLabel;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [placement, setPlacement] = useState<ReturnType<
+    typeof resolveComposerPopoverPlacement
+  > | null>(null);
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    if (!isOpen || !trigger) return;
+    // The canvas area around the composer: the header above it covers the rest.
+    const bounds = trigger
+      .closest('section')
+      ?.offsetParent?.getBoundingClientRect();
+    const rect = trigger.getBoundingClientRect();
+    setPlacement(
+      resolveComposerPopoverPlacement({
+        triggerTop: rect.top,
+        triggerBottom: rect.bottom,
+        boundsTop: bounds?.top ?? 0,
+        boundsBottom: bounds?.bottom ?? window.innerHeight,
+        preferredHeight: Math.min(360, window.innerHeight * 0.6),
+      })
+    );
+  }, [isOpen]);
   const attachedCount = currentReferenceCards.length;
+  const takesSeveralKinds = options.length > 1;
+  const triggerLabel = takesSeveralKinds
+    ? labels.addReferenceLabel
+    : primaryLabel;
 
   return (
-    <div ref={containerRef} className={cn('shrink-0', isRow && 'min-w-0')}>
-      <div className={cn('relative', isRow && 'flex min-w-0 items-center gap-1')}>
-        {isRow && attachedCount > 0 ? (
-          <div className="flex min-w-0 max-w-[392px] items-center gap-1 overflow-x-auto pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {currentReferenceCards.map((card) => (
-              <button
-                key={card.id}
-                type="button"
-                draggable={!isDraftBusy}
-                disabled={isDraftBusy}
-                onClick={() => {
-                  if (card.alias) onInsertReferenceMention(card.alias);
-                }}
-                onDragStart={(event) => {
-                  setDraggedReferenceId(card.id);
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', card.id);
-                }}
-                onDragOver={(event) => {
-                  if (draggedReferenceId && draggedReferenceId !== card.id) {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                  }
-                }}
-                onDrop={(event) => {
+    <div ref={containerRef} className={isRow ? 'min-w-0' : 'shrink-0'}>
+      <div
+        className={cn(
+          'relative',
+          isRow && 'flex min-w-0 flex-wrap items-center gap-1'
+        )}
+      >
+        {isRow
+          ? currentReferenceCards.map((card) => (
+            <button
+              key={card.id}
+              type="button"
+              draggable={!isDraftBusy}
+              disabled={isDraftBusy}
+              onClick={() => {
+                if (card.alias) onInsertReferenceMention(card.alias);
+              }}
+              onDragStart={(event) => {
+                setDraggedReferenceId(card.id);
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', card.id);
+              }}
+              onDragOver={(event) => {
+                if (draggedReferenceId && draggedReferenceId !== card.id) {
                   event.preventDefault();
-                  const activeCardId =
-                    draggedReferenceId || event.dataTransfer.getData('text/plain');
-                  if (activeCardId && activeCardId !== card.id) {
-                    onReorderCanvasReferences(
-                      activeDraftId,
-                      activeCardId,
-                      card.id
-                    );
-                  }
-                  setDraggedReferenceId(null);
-                }}
-                onDragEnd={() => setDraggedReferenceId(null)}
-                onPointerDownCapture={stopComposerEvent}
-                title={`${card.alias ?? ''} · ${card.name}`}
-                className={cn(
-                  'group/reference inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border bg-white/[0.035] pl-1 pr-1.5 text-[11px] font-semibold text-[var(--beat-text-1)] transition',
-                  draggedReferenceId === card.id
-                    ? 'border-[var(--beat-graph)] opacity-55'
-                    : 'border-white/[0.09] hover:border-white/[0.18] hover:bg-white/[0.07]'
+                  event.dataTransfer.dropEffect = 'move';
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const activeCardId =
+                  draggedReferenceId || event.dataTransfer.getData('text/plain');
+                if (activeCardId && activeCardId !== card.id) {
+                  onReorderCanvasReferences(
+                    activeDraftId,
+                    activeCardId,
+                    card.id
+                  );
+                }
+                setDraggedReferenceId(null);
+              }}
+              onDragEnd={() => setDraggedReferenceId(null)}
+              onPointerDownCapture={stopComposerEvent}
+              title={`${card.alias ?? ''} · ${card.name}`}
+              className={cn(
+                'group/reference inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border bg-white/[0.035] pl-1 pr-1.5 text-[11px] font-semibold text-[var(--beat-text-1)] transition',
+                draggedReferenceId === card.id
+                  ? 'border-[var(--beat-graph)] opacity-55'
+                  : 'border-white/[0.09] hover:border-white/[0.18] hover:bg-white/[0.07]'
+              )}
+            >
+              <span className="relative inline-flex size-5 shrink-0 overflow-hidden rounded-[5px] bg-black/50">
+                {card.thumbnailUrl && card.type === 'video' ? (
+                  <video
+                    src={card.thumbnailUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="size-full object-cover"
+                  />
+                ) : card.thumbnailUrl ? (
+                  <img
+                    src={card.thumbnailUrl}
+                    alt=""
+                    draggable={false}
+                    className="size-full object-cover"
+                  />
+                ) : card.type === 'text' ? (<FileText className="m-auto size-3 text-white/70" />) : card.type === 'audio' ? (<Music className="m-auto size-3 text-white/70" />) : card.type === 'video' ? (
+                  <Video className="m-auto size-3 text-white/70" />
+                ) : (
+                  <ImagePlus className="m-auto size-3 text-white/70" />
                 )}
-              >
-                <span className="relative inline-flex size-5 shrink-0 overflow-hidden rounded-[5px] bg-black/50">
-                  {card.thumbnailUrl && card.type === 'video' ? (
-                    <video
-                      src={card.thumbnailUrl}
-                      muted
-                      playsInline
-                      preload="metadata"
-                      className="size-full object-cover"
-                    />
-                  ) : card.thumbnailUrl ? (
-                    <img
-                      src={card.thumbnailUrl}
-                      alt=""
-                      draggable={false}
-                      className="size-full object-cover"
-                    />
-                  ) : card.type === 'text' ? (<FileText className="m-auto size-3 text-white/70" />) : card.type === 'audio' ? (<Music className="m-auto size-3 text-white/70" />) : card.type === 'video' ? (
-                    <Video className="m-auto size-3 text-white/70" />
-                  ) : (
-                    <ImagePlus className="m-auto size-3 text-white/70" />
-                  )}
-                  {card.type === 'video' ? (
-                    <Video className="pointer-events-none absolute bottom-0 right-0 size-2.5 rounded-sm bg-black/65 p-0.5 text-white" />
-                  ) : null}
-                </span>
-                <span className="whitespace-nowrap font-mono tracking-[-0.02em] text-[var(--beat-graph)]">
-                  {card.alias}
-                </span>
-                <GripVertical className="size-3 text-white/20 transition group-hover/reference:text-white/45" />
-              </button>
-            ))}
-          </div>
-        ) : null}
+                {card.type === 'video' ? (
+                  <Video className="pointer-events-none absolute bottom-0 right-0 size-2.5 rounded-sm bg-black/65 p-0.5 text-white" />
+                ) : null}
+              </span>
+              <span className="whitespace-nowrap font-mono tracking-[-0.02em] text-[var(--beat-graph)]">
+                {card.alias}
+              </span>
+              <GripVertical className="size-3 text-white/20 transition group-hover/reference:text-white/45" />
+            </button>
+          ))
+          : null}
 
         <button
+          ref={triggerRef}
           type="button"
           disabled={isDraftBusy || options.length === 0}
           onClick={() => {
@@ -171,10 +202,13 @@ export function BeatCanvasComposerReferencePicker({
               ? 'h-7 w-7 rounded-lg border border-dashed border-white/[0.12] bg-white/[0.025]'
               : 'h-8 w-8 rounded-lg'
           )}
-          aria-label={primaryLabel}
+          aria-label={triggerLabel}
+          title={triggerLabel}
           aria-expanded={isOpen}
         >
-          {primaryIntent === 'video' ? (
+          {takesSeveralKinds ? (
+            <Paperclip className="size-4" />
+          ) : primaryIntent === 'video' ? (
             <Video className="size-4" />
           ) : (
             <ImagePlus className="size-4" />
@@ -199,8 +233,10 @@ export function BeatCanvasComposerReferencePicker({
           <div
             className={cn(
               composerFloatingPanelClassName,
-              'left-0 w-[min(300px,calc(100vw-48px))]'
+              'left-0 w-[min(300px,calc(100vw-48px))]',
+              placement?.openBelow && 'bottom-auto top-[calc(100%+8px)]'
             )}
+            style={placement ? { maxHeight: placement.maxHeight } : undefined}
             onPointerDownCapture={stopComposerEvent}
           >
             <div className="max-h-[320px] space-y-2.5 overflow-y-auto">

@@ -248,6 +248,8 @@
         "metadataLoading": "模型配置加载中，请稍后重试。",
         "promptTooLong": "提示词需少于 {maxChars} 个字符。",
         "promptRequired": "请输入提示词。",
+        "videoReferencesPending": "请先生成已连接的上游视频，再运行当前节点。",
+        "videoReferenceUnsupported": "{model} 不支持视频参考，Muse Video 支持。",
         "imageReferencesPending": "请先生成已连接的上游图片，再运行当前节点。",
         "localReferenceExpired": "有参考文件只存在于当前页面，请重新添加后再生成。",
         "imageModelOnlySupportsImageReference": "当前图片模型只支持图片参考，本次将按文本生成。",
@@ -374,6 +376,7 @@
             "success": "成功",
             "failed": "失败"
           },
+          "addReference": "添加图片或视频参考",
           "fromCanvas": "来自画布",
           "currentReferences": "已添加",
           "noCanvasReferences": "画布上还没有可用的参考卡片。",

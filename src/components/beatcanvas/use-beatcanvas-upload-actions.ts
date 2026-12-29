@@ -310,6 +310,8 @@ export function useBeatCanvasUploadActions({
       }
 
       input.value = '';
+      // Closing the file window sends no change event.
+      input.oncancel = () => setStatusMessage('');
       uploadRequestRef.current = request;
       setErrorMessage(null);
       setStatusMessage(
@@ -339,6 +341,7 @@ export function useBeatCanvasUploadActions({
     }
 
     input.value = '';
+    input.oncancel = () => setStatusMessage('');
     uploadRequestRef.current = { intent: 'media', mode: 'global' };
     setErrorMessage(null);
     setStatusMessage(studioT('messages.openingMediaPicker'));

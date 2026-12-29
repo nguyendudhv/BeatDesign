@@ -248,6 +248,8 @@
         "metadataLoading": "モデル情報を読み込み中です。しばらくしてからもう一度お試しください。",
         "promptTooLong": "プロンプトは{maxChars}文字未満にしてください。",
         "promptRequired": "プロンプトを入力してください。",
+        "videoReferencesPending": "このノードを実行する前に、接続された上流動画を生成してください。",
+        "videoReferenceUnsupported": "{model} は動画の参照に対応していません。Muse Video は対応しています。",
         "imageReferencesPending": "このノードを実行する前に、接続された上流画像を生成してください。",
         "localReferenceExpired": "接続されたファイルはこのページにしかありません。もう一度追加して生成してください。",
         "imageModelOnlySupportsImageReference": "現在の画像モデルは画像参照のみ対応しています。今回はテキストのみで生成を続行します。",
@@ -374,6 +376,7 @@
             "success": "成功",
             "failed": "失敗"
           },
+          "addReference": "画像・動画の参照を追加",
           "fromCanvas": "キャンバスから",
           "currentReferences": "添付済み",
           "noCanvasReferences": "キャンバスに対応するカードがまだありません。",

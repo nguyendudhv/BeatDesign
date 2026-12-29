@@ -69,6 +69,7 @@ type CanvasLabels = {
   soundLabel: string;
   languageLabel: string;
   uploadImageLabel: string;
+  addReferenceLabel: string;
   uploadVideoLabel: string;
   fromCanvasLabel: string;
   currentReferencesLabel: string;
