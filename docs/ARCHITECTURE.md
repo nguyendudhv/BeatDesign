@@ -115,6 +115,8 @@ The local SQLite schema contains twelve tables:
 
 No user, session, role, order, subscription, payment, credit, API-key, ticket, or CMS table belongs in this repository.
 
+Duplicating a project (`src/core/projects/duplicate-project.ts`) copies its Canvas, timeline, organization, workflow state and asset memberships in one transaction. It does not copy asset rows or files, generation history or command receipts, and a job still running in the source is not carried over. The copy's asset URLs therefore keep naming the source project. Project deletion must stay a soft delete that keeps memberships and files; removing them would break every copy.
+
 ## Model catalog
 
 `src/core/effects/effect-registry.ts` is the canonical user-facing logical catalog. `src/core/generation-providers/` maps those logical IDs to provider bindings and adapters. `src/core/generation-providers/genway-models.ts` holds the model facts shared by the catalog and the adapter, and `src/core/adapters/genway-adapter.ts` contains Genway request mapping. Do not leak upstream field names into MCP tools (an upstream model key is only an accepted input alias), and do not add a second database-backed model registry.

@@ -52,6 +52,19 @@ export async function deleteWorkspaceProjects(projectIds: string[]) {
   return apiJsonDelete<{ success: true }>('/api/app/projects', { projectIds });
 }
 
+export async function duplicateWorkspaceProject({
+  projectId,
+  name,
+}: {
+  projectId: string;
+  name: string;
+}) {
+  return apiJsonPost<{ id: string; name: string }>(
+    `/api/app/projects/${encodeURIComponent(projectId)}/duplicate`,
+    { name }
+  );
+}
+
 export async function createWorkspaceProject(input: {
   name: string;
   workspaceMode: WorkspaceMode;

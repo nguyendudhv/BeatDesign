@@ -1,4 +1,5 @@
 import {
+  Copy,
   FolderClock,
   PanelsTopLeft,
   Plus,
@@ -7,6 +8,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 
 import { BeatApiProductShell } from '@/components/marketing/beatapi-product-shell';
 import { normalizeLocale } from '@/config/locale';
@@ -79,6 +81,19 @@ function getHistoryCopy(locale: string) {
         { locale: messageLocale }
       ),
     deleteProject: m['product.history.deleteProject'](
+      {},
+      { locale: messageLocale }
+    ),
+    duplicateProject: m['product.history.duplicateProject'](
+      {},
+      { locale: messageLocale }
+    ),
+    duplicateName: (projectName: string) =>
+      m['product.history.duplicateName'](
+        { projectName },
+        { locale: messageLocale }
+      ),
+    duplicateError: m['product.history.duplicateError'](
       {},
       { locale: messageLocale }
     ),
@@ -215,11 +230,27 @@ export function WorkspacePage({
   useEffect(() => setInteractive(true), []);
   const [deleteTarget, setDeleteTarget] =
     useState<WorkspaceProjectCardItem | null>(null);
-  const { projects: liveProjects, deleteProjects } = useWorkspaceProjects({
+  const {
+    projects: liveProjects,
+    deleteProjects,
+    duplicateProject,
+    duplicatingProjectId,
+  } = useWorkspaceProjects({
     locale,
     initialProjects: projects,
     enabled: true,
   });
+
+  async function copyProject(project: WorkspaceProjectCardItem) {
+    try {
+      await duplicateProject({
+        projectId: project.id,
+        name: copy.duplicateName(projectName(project.name, copy.untitled)),
+      });
+    } catch {
+      toast.error(copy.duplicateError);
+    }
+  }
 
   async function removeProject(project: WorkspaceProjectCardItem) {
     setDeleteTarget(project);
@@ -285,6 +316,21 @@ export function WorkspacePage({
                     </Link>
 
                     <div className="absolute left-3 top-3 rounded-xl bg-black/70 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100"><ProjectSettingsDialog projectId={project.id} /></div>
+
+                    <button
+                      type="button"
+                      onClick={() => void copyProject(project)}
+                      disabled={duplicatingProjectId !== null}
+                      aria-label={copy.duplicateProject}
+                      title={copy.duplicateProject}
+                      className="absolute right-12 top-3 grid size-8 place-items-center rounded-full border border-white/10 bg-black/60 text-white/60 opacity-0 backdrop-blur transition hover:bg-white/20 hover:text-white group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100 disabled:cursor-wait"
+                    >
+                      {duplicatingProjectId === project.id ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </button>
 
                     <button
                       type="button"

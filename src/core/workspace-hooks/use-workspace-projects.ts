@@ -1,5 +1,6 @@
 import {
   deleteWorkspaceProjects,
+  duplicateWorkspaceProject,
   fetchWorkspaceProjects,
   type WorkspaceProjectCardItem,
 } from '@/core/workspace-lib/app/workspace-client-api';
@@ -76,6 +77,11 @@ export function useWorkspaceProjects({
     onSettled: () => invalidateWorkspaceAfterProjectMutation(queryClient),
   });
 
+  const duplicateProjectMutation = useMutation({
+    mutationFn: duplicateWorkspaceProject,
+    onSettled: () => invalidateWorkspaceAfterProjectMutation(queryClient),
+  });
+
   return {
     projects: projectsQuery.data ?? [],
     isLoading: projectsQuery.isLoading,
@@ -85,5 +91,9 @@ export function useWorkspaceProjects({
       await deleteProjectsMutation.mutateAsync(ids);
     },
     isDeleting: deleteProjectsMutation.isPending,
+    duplicateProject: duplicateProjectMutation.mutateAsync,
+    duplicatingProjectId: duplicateProjectMutation.isPending
+      ? (duplicateProjectMutation.variables?.projectId ?? null)
+      : null,
   };
 }
