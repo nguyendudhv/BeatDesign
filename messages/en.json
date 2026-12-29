@@ -525,7 +525,7 @@
       },
       "redo": {
         "title": "AI redo selection",
-        "description": "The selected range is extracted non-destructively and sent to Muse Video on Genway as a video reference. Select 4 to 30 seconds.",
+        "description": "The selected range is extracted non-destructively and sent to Muse Video on Genway as a video reference. Select 4 to 10 seconds.",
         "close": "Close AI redo",
         "billingNotice": "Uses your configured Genway key and spends Genway credits when submitted.",
         "placeholder": "Describe how this selected clip should be remade…",
@@ -673,7 +673,7 @@
         "canvasNodeFailed": "The timeline could not be added to Canvas.",
         "redoAssetMissing": "The generated Take was not saved into project assets.",
         "redoFailed": "Genway could not redo this selection.",
-        "redoDuration": "AI redo needs a selection between 4 and 30 seconds.",
+        "redoDuration": "AI redo needs a selection between 4 and 10 seconds.",
         "srtImportFailed": "The SRT file could not be imported.",
         "srtTooLarge": "The SRT file is too large.",
         "clipOverlap": "This position overlaps another clip on the same track.",

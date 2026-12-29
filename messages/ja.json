@@ -525,7 +525,7 @@
       },
       "redo": {
         "title": "選択範囲をAIで再制作",
-        "description": "選択範囲を非破壊で抽出し、動画参照としてGenwayのMuse Videoへ送信します。4〜30秒を選択してください。",
+        "description": "選択範囲を非破壊で抽出し、動画参照としてGenwayのMuse Videoへ送信します。4〜10秒を選択してください。",
         "close": "AI再制作を閉じる",
         "billingNotice": "設定済みのGenway APIキーを使用し、送信時にGenwayクレジットを消費します。",
         "placeholder": "選択したクリップをどのように作り直すか説明してください…",
@@ -673,7 +673,7 @@
         "canvasNodeFailed": "タイムラインをキャンバスに追加できませんでした。",
         "redoAssetMissing": "生成したテイクをプロジェクトの素材に保存できませんでした。",
         "redoFailed": "Genwayでこの選択範囲を再制作できませんでした。",
-        "redoDuration": "AI再制作には4〜30秒の選択範囲が必要です。",
+        "redoDuration": "AI再制作には4〜10秒の選択範囲が必要です。",
         "srtImportFailed": "SRTファイルを読み込めませんでした。",
         "srtTooLarge": "SRTファイルが大きすぎます。",
         "clipOverlap": "この位置は同じトラック上の別のクリップと重なります。",

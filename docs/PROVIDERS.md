@@ -46,7 +46,7 @@ The catalog has 24 models. BeatDesign model IDs are stable and stay separate fro
 - **Image (11):** Muse Image; Nano Banana Pro, 2 and 2 Lite; Grok Imagine Image 2.0; Seedream 4.5, 5.0 Lite, 5.0 Pro and 5.5; GPT Image 2.6 Sunburst and 2.6 Flare.
 - **Video (13):** Muse Video; Veo 3.1 Lite; Grok Imagine Video 1.5; Kling 4.0, 3.0 and 2.6; Kling 3.0 and 2.6 Motion Control; Seedance 2.5, 2.5 Flash, 2.0, 2.0 Fast and 2.0 Mini.
 
-`src/core/generation-providers/genway-models.ts` holds the facts the catalog and the adapter share: Genway key, accepted options, reference counts and prompt limits. `src/core/effects/effect-registry.ts` defines the user-facing names and option values. Both follow the API reference, not a live sync with `GET /v1/models`, so check that endpoint before updating the catalog.
+`src/core/generation-providers/genway-models.ts` holds the facts the catalog and the adapter share: Genway key, accepted options, reference counts and prompt limits. `src/core/effects/effect-registry.ts` defines the user-facing names and option values. Both follow the API reference, not a live sync with `GET /v1/models`, so check that endpoint before updating the catalog. That endpoint needs no key. Where the two differ, the catalog follows the live list: on 2026-12-29 it accepted 4 to 10 seconds for Muse Video, while the reference still says 4 to 30.
 
 Models from the earlier BeatAPI catalog that Genway does not serve cannot be used for new generations. Existing cards and history that name them stay readable, and a card must be switched to another model explicitly. A BeatAPI generation that was still running during the upgrade is shown as failed with a reason, because BeatDesign no longer contacts BeatAPI. Its stored history row is not changed.
 
@@ -73,7 +73,7 @@ Only the wording `@ImageN as the first frame` or `@ImageN as the last frame` cou
 
 Apart from motion control, Muse Video is the only model that accepts video references, and it is the only one that accepts audio.
 
-Editor AI redo runs on Muse Video. It extracts the selected range, sends it as a video reference, and needs a selection of 4 to 30 seconds. Unless the user's prompt already names `@Video1`, `Edit @Video1.` is added in front of it.
+Editor AI redo runs on Muse Video. It extracts the selected range, sends it as a video reference, and needs a selection of 4 to 10 seconds. Unless the user's prompt already names `@Video1`, `Edit @Video1.` is added in front of it.
 
 ## Storage
 

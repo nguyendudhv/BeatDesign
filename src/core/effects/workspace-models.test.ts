@@ -142,7 +142,10 @@ test('option pickers list the values Genway documents', () => {
     sound: true,
   });
   assert.deepEqual(pick('veo-3.1-lite').duration, ['8s']);
-  assert.equal(pick('muse-video').duration?.length, 27);
+  // Genway's model list, not its API reference, which still says up to 30 s.
+  assert.deepEqual(pick('muse-video').duration, [
+    '4s', '5s', '6s', '7s', '8s', '9s', '10s',
+  ]);
 });
 
 test('Kling 2.6 offers sound and resolution only in accepted combinations', () => {

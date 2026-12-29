@@ -353,7 +353,7 @@ const WORKSPACE_EFFECT_REGISTRY_ENTRIES: readonly WorkspaceEffectRegistryEntry[]
       name: 'Muse Video',
       workspaceType: 'ai-video',
       defaultDuration: '10s',
-      supportedDurations: durationRange(4, 30),
+      supportedDurations: durationRange(4, 10),
       defaultAspectRatio: '16:9',
       supportedAspectRatios: ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4'],
       defaultOutputQuality: '720p',

@@ -15,7 +15,7 @@ import { GENERATION_REQUEST_VERSION } from '@/core/commands/generation-contract'
 /** The one offered model that takes a clip as a reference next to a prompt. */
 export const EDITOR_REDO_MODEL_ID = 'muse-video';
 export const EDITOR_REDO_MIN_SECONDS = 4;
-export const EDITOR_REDO_MAX_SECONDS = 30;
+export const EDITOR_REDO_MAX_SECONDS = 10;
 
 const redoModel = getWorkspaceEffectRegistryEntry(EDITOR_REDO_MODEL_ID);
 export const EDITOR_REDO_MODEL_NAME = redoModel?.name ?? EDITOR_REDO_MODEL_ID;

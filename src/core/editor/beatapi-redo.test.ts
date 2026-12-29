@@ -132,11 +132,11 @@ test('a clip of unknown size uses the default aspect ratio', async () => {
   assert.equal(submitted?.parameters.aspect_ratio, '16:9');
 });
 
-test('a selection outside 4 to 30 seconds is refused before upload', async () => {
-  for (const durationSec of [3.9, 30.1]) {
+test('a selection outside 4 to 10 seconds is refused before upload', async () => {
+  for (const durationSec of [3.9, 10.1]) {
     const { result, uploads, submitted } = await redo({ durationSec });
     assert.ok(result instanceof Error);
-    assert.match(result.message, /between 4 and 30 seconds/);
+    assert.match(result.message, /between 4 and 10 seconds/);
     assert.equal(uploads, 0);
     assert.equal(submitted, undefined);
   }

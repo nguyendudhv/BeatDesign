@@ -525,7 +525,7 @@
       },
       "redo": {
         "title": "AI 重做选区",
-        "description": "系统会非破坏式截取当前选区，并作为视频参考发送给 Genway 上的 Muse Video。请选择 4 到 30 秒。",
+        "description": "系统会非破坏式截取当前选区，并作为视频参考发送给 Genway 上的 Muse Video。请选择 4 到 10 秒。",
         "close": "关闭 AI 重做",
         "billingNotice": "将使用你配置的 Genway API Key，提交后会消耗 Genway 点数。",
         "placeholder": "描述你希望怎样重做这一段视频…",
@@ -673,7 +673,7 @@
         "canvasNodeFailed": "无法将时间线加入画布。",
         "redoAssetMissing": "生成结果没有保存到项目素材。",
         "redoFailed": "Genway 无法重做这个选区。",
-        "redoDuration": "AI 重做需要选择 4 到 30 秒的选区。",
+        "redoDuration": "AI 重做需要选择 4 到 10 秒的选区。",
         "srtImportFailed": "无法导入这个 SRT 字幕文件。",
         "srtTooLarge": "这个 SRT 字幕文件过大。",
         "clipOverlap": "这个位置会与同一轨道上的其他片段重叠。",
