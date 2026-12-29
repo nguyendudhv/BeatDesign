@@ -54,7 +54,10 @@ transaction context keeps service reads, CAS updates and request-fingerprinted
 receipts on the same SQLite transaction, including legacy snapshot save paths.
 Each transaction owns a dedicated client, commits or rolls back explicitly, then
 closes it in `finally`; unrelated readers keep their separate connection. This
-avoids detached native handles remaining open until garbage collection.
+avoids detached native handles remaining open until garbage collection. While a
+transaction is open, the other writes of the process wait for it without blocking
+(`src/core/db/write-turn.ts`): libsql is synchronous, so a write that waited for
+the lock inside SQLite would stop the server and then fail with `SQLITE_BUSY`.
 Canvas generation intents additionally pin the reviewed source card/configuration
 digest. See [Project organization](PROJECT_ORGANIZATION.md).
 

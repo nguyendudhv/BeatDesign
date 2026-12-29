@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/libsql';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import type { DbConfig } from './types';
+import { waitForTransactions } from './write-turn';
 
 // SQLite/libsql singleton
 let sqliteDbInstance: Promise<ReturnType<typeof drizzle>> | null = null;
@@ -71,7 +72,7 @@ export async function createSqliteDb(config: DbConfig) {
   const client = createClient({ url: databaseUrl });
   sqliteClientInstance = client;
   sqliteDbInstance = configureLocalSqlite(client)
-    .then(() => drizzle({ client }))
+    .then(() => drizzle({ client: waitForTransactions(client) }))
     .catch((error) => {
       client.close();
       sqliteDbInstance = null;
