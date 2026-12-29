@@ -99,3 +99,26 @@ test('trying again replaces the failure with the spinner', () => {
   assert.equal(hasSpinner(markup), true);
   assert.doesNotMatch(markup, /Refused\./);
 });
+
+const jobAction = (markup: string) =>
+  /data-job-action="([^"]+)"/.exec(markup)?.[1] ?? null;
+
+test('a busy node offers to cancel its job', () => {
+  assert.equal(jobAction(renderNode({ status: 'processing' })), 'cancel');
+  assert.equal(jobAction(renderNode({ status: 'pending' })), 'cancel');
+  beginGenerationActivity('draft-1');
+  assert.equal(jobAction(renderNode({ status: 'idle' })), 'cancel');
+});
+
+test('a node that already ran offers to run again, a new one does not', () => {
+  assert.equal(jobAction(renderNode({})), null);
+  assert.equal(jobAction(renderNode({ status: 'failed' })), 'run-again');
+  assert.equal(
+    jobAction(renderNode({ latestOutputUrl: '/boat.png' })),
+    'run-again'
+  );
+  assert.equal(
+    jobAction(renderNode({ status: 'processing', isAnalysis: true })),
+    null
+  );
+});

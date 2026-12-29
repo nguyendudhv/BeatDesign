@@ -106,6 +106,7 @@ const createServer = () => {
   const requests: string[] = [];
   const held = new Map<Route, Array<() => void>>();
   let accepted: object | Error = { status: 'processing', wmTaskId: 'job-1' };
+  let listsJobs = false;
 
   const waitWhileHeld = (route: Route) =>
     new Promise<void>((resolve) => {
@@ -146,8 +147,18 @@ const createServer = () => {
       if (accepted instanceof Error) throw accepted;
       return Response.json(accepted);
     }
+    // The server records a job before it calls the provider.
+    if (route === 'job') {
+      return Response.json({
+        job: listsJobs && requests.includes('generate') ? { wmTaskId: 'job-1' } : null,
+      });
+    }
     assert.equal(route, 'status');
     await waitWhileHeld(route);
+    // A job whose submit is still open has nothing to report yet.
+    if (listsJobs && held.has('generate')) {
+      return Response.json({ status: 'pending' });
+    }
     return Response.json({
       status: 'succeeded',
       output: { stored_result_url: RESULT_URL },
@@ -161,6 +172,10 @@ const createServer = () => {
       held.delete(route);
       await act(async () => waiting.forEach((resolve) => resolve()));
       await settle();
+    },
+    /** Lets a Canvas find a job by its node, as it can once it is recorded. */
+    listJobs: () => {
+      listsJobs = true;
     },
     answerSubmitWith: (answer: object | Error) => {
       accepted = answer;
@@ -411,6 +426,38 @@ for (const how of ['group', 'alone'] as const) {
     await second.leave();
   });
 }
+
+test('coming back while a request is open follows its job, without paying twice', async () => {
+  const originalSetTimeout = globalThis.setTimeout;
+  // The wait between two status checks takes no time here.
+  globalThis.setTimeout = ((callback: () => void, ms?: number) =>
+    originalSetTimeout(callback, ms === 5_000 ? 0 : ms)) as typeof setTimeout;
+  try {
+    const server = createServer();
+    server.listJobs();
+    const first = await openCanvas(server);
+    server.hold('generate');
+    await first.start('alone');
+    await first.leave();
+
+    const second = await openCanvas(server);
+    await settle();
+    await second.generateAlone();
+    assert.equal(server.count('generate'), 1);
+
+    await server.release('generate');
+    await runPageTimers();
+    await settle();
+
+    assert.equal(second.card('a').url, RESULT_URL);
+    assert.equal(server.card('a')?.url, RESULT_URL);
+    assert.equal(server.outputs()[0].sourceGenerationId, 'job-1');
+    assert.equal(server.count('generate'), 1);
+    await second.leave();
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+  }
+});
 
 test('leaving before the autosave runs still saves the job', async () => {
   const running = createServer();

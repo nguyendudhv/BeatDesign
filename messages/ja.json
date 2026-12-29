@@ -252,6 +252,9 @@
         "statusRequestFailed": "タスクの状態を取得できませんでした。",
         "generationFailed": "生成に失敗しました。もう一度お試しください。",
         "generationNotSent": "送信されていないため、料金は発生していません。準備ができたらもう一度生成してください。",
+        "generationCancelledNoJob": "キャンセルしました。この実行のジョブは記録されていないため、プロバイダーには何も送信されていません。",
+        "cancellingGeneration": "ジョブをキャンセルしています…",
+        "cancelFailed": "ジョブをキャンセルできませんでした。まだ実行中です。",
         "validatingRequest": "リクエストを検証中",
         "requestValidationFailed": "リクエストの検証に失敗しました。",
         "submittingRequest": "リクエストを送信中",
@@ -288,6 +291,16 @@
         "providerKeyRequired": "生成する前に接続設定で Genway の API キーを設定してください。",
         "timelineUsageFailed": "タイムラインの使用状況を取得できません。再試行してください。",
         "downloadFailed": "素材をダウンロードできませんでした。再試行してください。"
+      },
+      "jobDialog": {
+        "cancelTitle": "このジョブを中止しますか？",
+        "cancelCost": "中止したジョブの料金は Genway から返金されません。返金されるのは失敗したジョブだけです。",
+        "keepRunning": "実行を続ける",
+        "confirmCancel": "ジョブを中止",
+        "runAgainTitle": "このノードを再実行しますか？",
+        "runAgainCost": "新しいジョブを開始します。生成プロバイダーから料金が請求される場合があります。以前の結果はテイクとして残ります。",
+        "dismiss": "やめる",
+        "confirmRunAgain": "再実行"
       },
       "dock": {
         "select": "選択",
@@ -393,7 +406,9 @@
           "history": "履歴",
           "versions": "バージョン",
           "latestResult": "最新の結果",
-          "viewResult": "結果を見る"
+          "viewResult": "結果を見る",
+          "cancelJob": "ジョブを中止",
+          "runAgain": "再実行"
         }
       },
       "emptyState": {

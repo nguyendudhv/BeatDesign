@@ -252,6 +252,9 @@
         "statusRequestFailed": "Failed to query task status.",
         "generationFailed": "Generation failed. Please try again.",
         "generationNotSent": "Not sent, so nothing was charged. Generate it again when you are ready.",
+        "generationCancelledNoJob": "Cancelled. No job was recorded for this run, so nothing was sent to the provider.",
+        "cancellingGeneration": "Cancelling the job…",
+        "cancelFailed": "The job could not be cancelled. It is still running.",
         "validatingRequest": "Validating request",
         "requestValidationFailed": "Request validation failed.",
         "submittingRequest": "Submitting request",
@@ -288,6 +291,16 @@
         "providerKeyRequired": "Connect a Genway API key before generating.",
         "timelineUsageFailed": "Timeline usage is unavailable. Please try again.",
         "downloadFailed": "Could not download this asset. Please try again."
+      },
+      "jobDialog": {
+        "cancelTitle": "Cancel this job?",
+        "cancelCost": "Genway keeps the charge of a cancelled job. Only a failed job is refunded.",
+        "keepRunning": "Keep running",
+        "confirmCancel": "Cancel job",
+        "runAgainTitle": "Run this node again?",
+        "runAgainCost": "This starts a new job, which your generation provider may charge you for. An earlier result is kept as a take.",
+        "dismiss": "Not now",
+        "confirmRunAgain": "Run again"
       },
       "dock": {
         "select": "Select",
@@ -393,7 +406,9 @@
           "history": "History",
           "versions": "versions",
           "latestResult": "Latest result",
-          "viewResult": "View result"
+          "viewResult": "View result",
+          "cancelJob": "Cancel job",
+          "runAgain": "Run again"
         }
       },
       "emptyState": {

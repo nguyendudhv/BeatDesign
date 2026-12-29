@@ -17,10 +17,11 @@ A Genway account has one key. Regenerating it on the Genway console replaces the
 | Test the key | `GET /v1/me` |
 | Create a generation | `POST /v1/jobs` with an `Idempotency-Key` header |
 | Read a generation | `GET /v1/jobs/{id}` |
+| Cancel a running generation | `POST /v1/jobs/{id}/cancel` |
 | Upload a picture | `POST /v1/uploads` |
 | Upload a clip or sound | `POST /v1/uploads/video/init`, then `PUT /v1/uploads/video/{id}/parts/{n}`, then `POST /v1/uploads/video/{id}/complete`; a failed session is dropped with `DELETE /v1/uploads/video/{id}` |
 
-BeatDesign does not show a price quote or balance, and it does not cancel or delete Genway jobs.
+BeatDesign does not show a price quote or balance, and it does not delete Genway jobs. A job is cancelled only when the user asks for it on a Canvas node.
 
 ## Generation lifecycle
 
@@ -32,6 +33,8 @@ UI precheck and submission accept the asset-first generation contract. Studio, C
 - Canvas cards and the Studio feed show the percentage Genway reports, never an estimate. A model that reports nothing stays at 0% until its result arrives.
 - After a server restart, the first request to the workspace starts polling again for every unfinished job that Genway had already confirmed, in all Projects. Opening Studio or calling `bdesign_generation_history` does the same, which also picks up jobs left by an MCP process that has exited.
 - A failed generation stays visible with its error: on its Canvas card, next to any earlier result, and in the Studio feed. When Canvas loads, it checks each failed card's job once. If the job is still running or has a saved result after all, the card picks it up again. Nothing is resubmitted.
+- A running Canvas node has **Cancel job**. It asks first, because Genway keeps the charge of a cancelled job. A job that finished before the cancel keeps its result, and a refused cancel leaves the job running. A submission that never got a Genway job ID is given up only after ten minutes, when no answer can still arrive; its error then says that the job may exist. A node that has run has **Run again**, which asks first and creates a new job.
+- A card that is still running but lost its job ID, for example because Canvas closed before it was saved, is linked again when Canvas loads. The server records every job with its Canvas node before calling Genway, so nothing is resubmitted. If no job is recorded, the card keeps spinning until the user cancels it.
 - Finished outputs are saved into project-local storage before they are treated as durable Assets. A download that fails is tried again on the next check. Pictures up to 50 MB and clips up to 100 MB can be saved; a larger result ends the generation as failed, with a message that gives the file's address so the user can download it before Genway deletes it.
 
 Genway owns account-level limits, balance and billing. BeatDesign does not add a cross-Project or per-Project generation limit; it submits each confirmed request and surfaces Genway's error when the account has no capacity or credits left.

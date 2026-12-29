@@ -5,7 +5,7 @@ import {
   type NodeProps,
   useInternalNode,
 } from '@xyflow/react';
-import { ScanSearch, Sparkles } from 'lucide-react';
+import { RotateCw, ScanSearch, Sparkles, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -25,6 +25,7 @@ import type { BeatCanvasFlowNode } from '../react-flow/beatcanvas-react-flow-typ
 import { fireGenerationCardHover } from '../beatcanvas-generation-hover-bridge';
 import { useGenerationActivity } from '../generation-activity-store';
 import { GenerationErrorText } from '../generation-error-text';
+import { GENERATION_JOB_ACTION_EVENT } from '../generation-job-action';
 
 const MAX_VISIBLE_TAKES = 6;
 
@@ -245,6 +246,21 @@ export function GenerationCardNode({
         ? shapeCopy.imageGeneration
         : shapeCopy.videoGeneration);
   const isCompactActionNode = w <= 128 && h <= 128;
+  const jobAction =
+    isAnalysis || isCompactActionNode
+      ? null
+      : isBusy
+        ? 'cancel'
+        : hasResult || isFailed
+          ? 'run-again'
+          : null;
+  const requestJobAction = () => {
+    window.dispatchEvent(
+      new CustomEvent(GENERATION_JOB_ACTION_EVENT, {
+        detail: { nodeId: id, action: jobAction },
+      })
+    );
+  };
   const visibleTakes = takes.slice(-MAX_VISIBLE_TAKES);
   const showTakeStrip =
     !isAnalysis &&
@@ -577,6 +593,28 @@ export function GenerationCardNode({
             }
             progress={activity?.progress ?? null}
           />
+        ) : null}
+
+        {jobAction ? (
+          <button
+            type="button"
+            data-job-action={jobAction}
+            className="nodrag nopan absolute right-2.5 top-2.5 z-[5] flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-[rgba(8,9,10,0.78)] px-2.5 py-1 text-[11px] font-semibold leading-4 text-[var(--beat-text-1)] hover:bg-[rgba(8,9,10,0.95)] focus-visible:outline-2 focus-visible:outline-[var(--beat-graph)]"
+            // The click must not select the node or open its preview.
+            onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              requestJobAction();
+            }}
+          >
+            {jobAction === 'cancel' ? (
+              <X aria-hidden="true" size={12} strokeWidth={2.2} />
+            ) : (
+              <RotateCw aria-hidden="true" size={12} strokeWidth={2.2} />
+            )}
+            {jobAction === 'cancel' ? shapeCopy.cancelJob : shapeCopy.runAgain}
+          </button>
         ) : null}
 
         {showTakeStrip ? (

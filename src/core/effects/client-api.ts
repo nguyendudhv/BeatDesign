@@ -119,6 +119,46 @@ export const getEffectStatus = async (params: {
   };
 };
 
+/** The job a Canvas node submitted in a time window, as the server recorded it. */
+export const findCanvasJob = async (params: {
+  projectId: string;
+  sourceCardId: string;
+  since: string;
+  until?: string;
+}): Promise<EffectClientResponse<{ job?: { wmTaskId: string } | null }>> => {
+  const query = new URLSearchParams({
+    projectId: params.projectId,
+    sourceCardId: params.sourceCardId,
+    since: params.since,
+    ...(params.until ? { until: params.until } : {}),
+  });
+
+  const response = await fetch(`/api/effects/job?${query.toString()}`);
+
+  return {
+    ok: response.ok,
+    status: response.status,
+    data: await safeJson<{ job?: { wmTaskId: string } | null }>(response),
+  };
+};
+
+export const cancelEffect = async (payload: {
+  projectId: string;
+  wmTaskId: string;
+}): Promise<EffectClientResponse<StatusResponse>> => {
+  const response = await fetch('/api/effects/cancel', {
+    method: 'POST',
+    headers: mutationHeaders,
+    body: JSON.stringify(payload),
+  });
+
+  return {
+    ok: response.ok,
+    status: response.status,
+    data: await safeJson<StatusResponse>(response),
+  };
+};
+
 export const getEffectsMetadata = async (
   ids: string[]
 ): Promise<EffectClientResponse<EffectsMetadataResponse>> => {

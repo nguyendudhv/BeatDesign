@@ -154,6 +154,7 @@ Codex / Claude Code / Other Agent
 - 模型、提示词、画幅、时长、质量和参考素材配置。
 - Canvas 节点连接、分组、复制、删除、撤销/重做。
 - 分组一键生成（跳过已成功或运行中的节点，提交前确认）。
+- 节点可取消运行中的任务（Genway 不退款）或重新运行；丢失任务 ID 的卡片在 Canvas 加载时按节点找回已有任务，不重复提交。
 - 音频节点和 Timeline Node。
 - Asset、Canvas、Editor 之间的基础导航。
 

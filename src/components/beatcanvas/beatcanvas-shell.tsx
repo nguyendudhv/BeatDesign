@@ -67,6 +67,7 @@ import { useGenerationModules } from '@/components/app/use-generation-modules';
 import { useBeatCanvasGenerationRuntime } from './use-beatcanvas-generation-runtime';
 import { useGroupGeneration } from './use-group-generation';
 import { GroupGenerationDialog } from './group-generation-dialog';
+import { GenerationJobDialog } from './generation-job-dialog';
 import {
   type UploadIntent,
   useBeatCanvasUploadActions,
@@ -525,6 +526,7 @@ export function BeatCanvasShell({
   });
 
   const {
+    cancelGeneration,
     handleGenerateDraft,
     metadataMap,
     resumeInFlightGenerations,
@@ -1847,6 +1849,10 @@ export function BeatCanvasShell({
           </Suspense>
         </BeatCanvasFrontLayerProvider>
         <GroupGenerationDialog {...groupGenerationDialogProps} />
+        <GenerationJobDialog
+          onCancelJob={(nodeId) => void cancelGeneration(nodeId)}
+          onRunAgain={handleGenerateDraft}
+        />
 
         {isWorkspaceReady && <CanvasOrganizationPanel
           projectId={projectId}

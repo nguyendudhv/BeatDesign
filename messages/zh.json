@@ -252,6 +252,9 @@
         "statusRequestFailed": "查询任务状态失败。",
         "generationFailed": "生成失败，请重试。",
         "generationNotSent": "未发送，因此不会产生费用。准备好后可再次生成。",
+        "generationCancelledNoJob": "已取消。此次运行没有任何任务记录，因此未向服务商发送任何内容。",
+        "cancellingGeneration": "正在取消任务…",
+        "cancelFailed": "无法取消任务，它仍在运行。",
         "validatingRequest": "检查任务中",
         "requestValidationFailed": "请求校验失败。",
         "submittingRequest": "提交任务中",
@@ -288,6 +291,16 @@
         "providerKeyRequired": "请先在连接设置中配置 Genway API 密钥，再开始生成。",
         "timelineUsageFailed": "暂时无法读取时间线使用情况，请重试。",
         "downloadFailed": "素材下载失败，请重试。"
+      },
+      "jobDialog": {
+        "cancelTitle": "取消这个任务？",
+        "cancelCost": "已取消的任务 Genway 仍会收费，只有失败的任务才会退款。",
+        "keepRunning": "继续运行",
+        "confirmCancel": "取消任务",
+        "runAgainTitle": "重新运行这个节点？",
+        "runAgainCost": "这会提交一个新任务，生成服务商可能向你收费。之前的结果会保留为历史版本。",
+        "dismiss": "暂不",
+        "confirmRunAgain": "重新生成"
       },
       "dock": {
         "select": "选择",
@@ -393,7 +406,9 @@
           "history": "历史记录",
           "versions": "个版本",
           "latestResult": "最新结果",
-          "viewResult": "查看结果"
+          "viewResult": "查看结果",
+          "cancelJob": "取消任务",
+          "runAgain": "重新生成"
         }
       },
       "emptyState": {

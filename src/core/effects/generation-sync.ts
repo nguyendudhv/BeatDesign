@@ -26,7 +26,7 @@ const SAVE_RETRY_DELAY_MS = 20_000;
 export const PROVIDER_UNAVAILABLE_ERROR =
   'This task was started with a provider that is no longer available, so its result cannot be retrieved.';
 
-const getRecordedEffect = (generation: { effectId: number; input: unknown }) =>
+export const getRecordedEffect = (generation: { effectId: number; input: unknown }) =>
   getEffectById(
     generation.effectId,
     readString(asObject(asObject(generation.input)._provider).id) ?? undefined

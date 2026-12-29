@@ -22,6 +22,8 @@ type BeatCanvasNodeCopy = {
   versions: string;
   latestResult: string;
   viewResult: string;
+  cancelJob: string;
+  runAgain: string;
 };
 
 const resolveBeatCanvasNodeLocale = (): BeatCanvasNodeLocale => {
@@ -107,6 +109,8 @@ const getNodeCopyForLocale = (locale: BeatCanvasNodeLocale): BeatCanvasNodeCopy 
     { locale }
   ),
   viewResult: m['AppShell.studio.canvas.shapes.viewResult']({}, { locale }),
+  cancelJob: m['AppShell.studio.canvas.shapes.cancelJob']({}, { locale }),
+  runAgain: m['AppShell.studio.canvas.shapes.runAgain']({}, { locale }),
 });
 
 export const getBeatCanvasNodeCopy = () =>

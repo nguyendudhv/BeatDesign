@@ -580,6 +580,20 @@ export class GenwayAdapter extends BaseAdapter {
   }
 
   /**
+   * A cancelled job keeps its charge: Genway refunds only a failed one. A refusal
+   * is thrown, because the job then goes on.
+   */
+  async cancelGeneration(taskId: string): Promise<GenerationResult> {
+    const apiKey = await requireGenwayApiKey();
+    const job = await genwayRequest({
+      apiKey,
+      path: `/v1/jobs/${encodeURIComponent(taskId)}/cancel`,
+      method: 'POST',
+    });
+    return normalizeGenwayJob(job, taskId);
+  }
+
+  /**
    * Only Genway's own answer about this job ends it. Anything else, such as a
    * dropped connection, throttling, or a rejected key, keeps a paid job open.
    */

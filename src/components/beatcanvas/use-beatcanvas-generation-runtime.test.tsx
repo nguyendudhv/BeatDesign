@@ -381,3 +381,264 @@ test('the caller hears when its job was accepted, before the job is followed', a
     globalThis.fetch = originalFetch;
   }
 });
+
+/** A Canvas with real card updates, and a server answering one route each. */
+const renderRuntime = ({
+  cards,
+  routes,
+  beforeGenerate,
+}: {
+  cards: Record<string, CanvasCard>;
+  routes: Record<string, (url: URL) => Response | Promise<Response>>;
+  beforeGenerate?: () => Promise<void>;
+}) => {
+  const [model] = getWorkspaceModelsByType('ai-image');
+  const canvasCardsRef = { current: cards };
+  const patchCard = (id: string, patch: object) => {
+    canvasCardsRef.current = {
+      ...canvasCardsRef.current,
+      [id]: { ...canvasCardsRef.current[id], ...patch } as CanvasCard,
+    };
+  };
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(effectMetadataKeys.byIds([model.id]), {
+    effects: { [model.id]: { id: model.id, name: model.name } },
+  });
+  let runtime!: ReturnType<typeof useBeatCanvasGenerationRuntime>;
+
+  function Harness() {
+    runtime = useBeatCanvasGenerationRuntime({
+      projectId: 'project-1',
+      studioT: (key) => key,
+      canvasCardsRef,
+      imageModels: [model],
+      videoModels: [],
+      beforeGenerate,
+      createGenerationOutput: () => {
+        patchCard('output-1', createCards()['output-1']);
+        patchCard('output-1', { sourceGenerationId: null, status: 'pending' });
+        return 'output-1';
+      },
+      updateGenerationOutput: patchCard,
+      completeGenerationOutput: ({ outputCardId, url }) => {
+        patchCard(outputCardId, { status: 'succeeded', error: null, url });
+        return outputCardId;
+      },
+      setErrorMessage: () => {},
+      setStatusMessage: () => {},
+      updateDraftCard: patchCard,
+    });
+    return null;
+  }
+  renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <Harness />
+    </QueryClientProvider>
+  );
+
+  const requests: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input), 'http://localhost');
+    requests.push(url.pathname);
+    const route = routes[url.pathname];
+    assert.ok(route, `Unexpected request: ${url.pathname}`);
+    return route(url);
+  };
+  return {
+    runtime,
+    requests,
+    model,
+    card: (id: string) => canvasCardsRef.current[id],
+    settle: () => new Promise<void>((resolve) => setTimeout(resolve, 100)),
+    close: () => {
+      globalThis.fetch = originalFetch;
+    },
+  };
+};
+
+/** A node left spinning: the Canvas closed before the job id was saved. */
+const createStuckCards = () => {
+  const cards = createCards();
+  return {
+    'draft-1': { ...cards['draft-1'], status: 'pending' },
+    'output-1': {
+      ...cards['output-1'],
+      status: 'pending',
+      sourceGenerationId: null,
+    },
+  } as Record<string, CanvasCard>;
+};
+
+const createIdleCards = () => {
+  const [model] = getWorkspaceModelsByType('ai-image');
+  return {
+    'draft-1': {
+      ...createCards()['draft-1'],
+      type: 'image',
+      prompt: 'A paper boat',
+      modelId: model.id,
+      status: 'idle',
+      workflowTemplateId: null,
+    },
+  } as Record<string, CanvasCard>;
+};
+
+const cancelled = () =>
+  Response.json({ status: 'failed', error: 'The job was cancelled.' });
+
+test('a stuck node gets the job it paid for back, without sending anything', async () => {
+  const canvas = renderRuntime({
+    cards: createStuckCards(),
+    routes: {
+      '/api/effects/job': (url) => {
+        assert.deepEqual(Object.fromEntries(url.searchParams), {
+          projectId: 'project-1',
+          sourceCardId: 'draft-1',
+          since: '2026-12-29T00:00:00.000Z',
+        });
+        return Response.json({ job: { wmTaskId: 'generation-9' } });
+      },
+      '/api/effects/status': succeeded,
+    },
+  });
+  try {
+    canvas.runtime.resumeInFlightGenerations();
+    canvas.runtime.resumeInFlightGenerations();
+    await canvas.settle();
+
+    assert.deepEqual(canvas.requests, ['/api/effects/job', '/api/effects/status']);
+    const take = canvas.card('output-1') as CanvasOutputCard;
+    assert.equal(take.sourceGenerationId, 'generation-9');
+    assert.equal(take.status, 'succeeded');
+    assert.equal(take.url, SAVED_URL);
+    assert.equal(canvas.card('draft-1').status, 'idle');
+  } finally {
+    canvas.close();
+  }
+});
+
+test('cancelling a stuck node without a recorded job only closes it here', async () => {
+  const canvas = renderRuntime({
+    cards: createStuckCards(),
+    routes: { '/api/effects/job': () => Response.json({ job: null }) },
+  });
+  try {
+    canvas.runtime.resumeInFlightGenerations();
+    await canvas.settle();
+    assert.equal(canvas.card('output-1').status, 'pending');
+
+    await canvas.runtime.cancelGeneration('draft-1');
+
+    assert.equal(canvas.card('output-1').status, 'failed');
+    assert.equal(
+      (canvas.card('output-1') as CanvasOutputCard).error,
+      'messages.generationCancelledNoJob'
+    );
+    assert.equal(canvas.card('draft-1').status, 'idle');
+  } finally {
+    canvas.close();
+  }
+});
+
+test('cancelling a job nothing follows stops it and closes its node', async () => {
+  const canvas = renderRuntime({
+    cards: createCards(),
+    routes: { '/api/effects/cancel': cancelled },
+  });
+  try {
+    await canvas.runtime.cancelGeneration('draft-1');
+
+    assert.deepEqual(canvas.requests, ['/api/effects/cancel']);
+    assert.equal(canvas.card('output-1').status, 'failed');
+    assert.equal(canvas.card('draft-1').status, 'idle');
+  } finally {
+    canvas.close();
+  }
+});
+
+test('a refused cancel leaves the node running', async () => {
+  const canvas = renderRuntime({
+    cards: createCards(),
+    routes: {
+      '/api/effects/cancel': () =>
+        Response.json({ error: 'Genway had an internal error.' }, { status: 502 }),
+    },
+  });
+  try {
+    await canvas.runtime.cancelGeneration('draft-1');
+
+    assert.equal(canvas.card('output-1').status, 'processing');
+    assert.equal(canvas.card('draft-1').status, 'processing');
+  } finally {
+    canvas.close();
+  }
+});
+
+test('cancel before the request is sent sends nothing', async () => {
+  let finishSaving!: () => void;
+  const saving = new Promise<void>((resolve) => {
+    finishSaving = resolve;
+  });
+  const canvas = renderRuntime({
+    cards: createIdleCards(),
+    routes: {},
+    beforeGenerate: () => saving,
+  });
+  try {
+    const run = canvas.runtime.runGenerateDraft('draft-1');
+    await canvas.runtime.cancelGeneration('draft-1');
+    finishSaving();
+
+    assert.equal(await run, false);
+    assert.deepEqual(canvas.requests, []);
+    assert.equal(canvas.card('draft-1').status, 'idle');
+  } finally {
+    canvas.close();
+  }
+});
+
+test('cancel while the request is in flight stops the job once its id arrives', async () => {
+  let answer!: (response: Response) => void;
+  let sent!: () => void;
+  const requestSent = new Promise<void>((resolve) => {
+    sent = resolve;
+  });
+  let status = 'processing';
+  const canvas = renderRuntime({
+    cards: createIdleCards(),
+    routes: {
+      '/api/effects/precheck': () =>
+        Response.json({ uploadIntentToken: 'intent-1' }),
+      '/api/effects/generate': () => {
+        sent();
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      },
+      '/api/effects/cancel': () => {
+        status = 'failed';
+        return cancelled();
+      },
+      '/api/effects/status': () =>
+        Response.json({ status, error: 'The job was cancelled.' }),
+    },
+  });
+  try {
+    const run = canvas.runtime.runGenerateDraft('draft-1');
+    await requestSent;
+    await canvas.runtime.cancelGeneration('draft-1');
+    assert.ok(!canvas.requests.includes('/api/effects/cancel'));
+    answer(Response.json({ status: 'processing', wmTaskId: 'generation-1' }));
+
+    assert.equal(await run, false);
+    assert.equal(
+      canvas.requests.filter((path) => path === '/api/effects/cancel').length,
+      1
+    );
+    assert.equal(canvas.card('output-1').status, 'failed');
+    assert.equal(canvas.card('draft-1').status, 'idle');
+  } finally {
+    canvas.close();
+  }
+});

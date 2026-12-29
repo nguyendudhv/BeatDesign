@@ -40,5 +40,8 @@ export abstract class BaseAdapter {
 
   async checkStatus?(taskId: string): Promise<GenerationResult>;
 
+  /** Asks the provider to stop a job and answers with its state afterwards. */
+  async cancelGeneration?(taskId: string): Promise<GenerationResult>;
+
   estimateCost?(input: unknown): number;
 }

@@ -1,4 +1,8 @@
-import { getEffectStatus } from '@/core/effects/client-api';
+import {
+  cancelEffect,
+  findCanvasJob,
+  getEffectStatus,
+} from '@/core/effects/client-api';
 import { localizeModelError } from '@/core/effects/localize-model-error';
 import { useEffectMetadata } from '@/core/workspace-hooks/use-workspace-metadata';
 import type { WorkspaceModelOption } from '@/core/effects/workspace-models';
@@ -210,6 +214,16 @@ export function useBeatCanvasGenerationRuntime({
 
   /** Runs this Canvas follows, or has already asked about. */
   const followedRunIdsRef = useRef<Set<string>>(new Set());
+  /**
+   * Runs without a job id that the server was asked about. They are not followed
+   * yet: their id can still arrive with a late save.
+   */
+  const lookedUpRunIdsRef = useRef<Set<string>>(new Set());
+  /** Nodes whose running job the user asked to cancel before its id arrived. */
+  const cancelRequestedRef = useRef<Set<string>>(new Set());
+  const cancelGenerationRef = useRef<(draftId: string) => Promise<void>>(
+    async () => {}
+  );
 
   const runGenerateDraft = useCallback(
     async (draftId: string, options?: GenerateDraftOptions) => {
@@ -218,6 +232,7 @@ export function useBeatCanvasGenerationRuntime({
       if (getGenerationActivity(draftId)) return false;
       const activity = beginGenerationActivity(draftId);
       hasGeneratedRef.current = true;
+      cancelRequestedRef.current.delete(draftId);
       const completed = await runDraftGeneration({
         beforeGenerate,
         draftId,
@@ -265,9 +280,16 @@ export function useBeatCanvasGenerationRuntime({
         },
         pollEffectUntilCompleteImpl: pollEffectUntilComplete,
         onProgress: activity.setProgress,
-        onSubmitted: options?.onSubmitted,
+        onSubmitted: () => {
+          options?.onSubmitted?.();
+          if (cancelRequestedRef.current.has(draftId)) {
+            void cancelGenerationRef.current(draftId);
+          }
+        },
         canSubmit: () =>
-          !isUnmountedRef.current && (options?.canSubmit?.() ?? true),
+          !isUnmountedRef.current &&
+          !cancelRequestedRef.current.has(draftId) &&
+          (options?.canSubmit?.() ?? true),
       }).finally(activity.end);
       if (isUnmountedRef.current) await saveAfterLeaving();
       onGenerationComplete?.();
@@ -409,6 +431,187 @@ export function useBeatCanvasGenerationRuntime({
     [followGeneration]
   );
 
+  const listAttempts = useCallback(
+    (draftId: string) =>
+      Object.values(canvasCardsRef.current)
+        .filter(
+          (card): card is CanvasOutputCard =>
+            isCanvasOutputCard(card) && card.sourceConfigCardId === draftId
+        )
+        .sort((left, right) =>
+          left.generationSnapshot.capturedAt.localeCompare(
+            right.generationSnapshot.capturedAt
+          )
+        ),
+    [canvasCardsRef]
+  );
+
+  /**
+   * The id of the job behind an attempt. A Canvas that closed before saving it
+   * asks the server, which records every job before the provider is called.
+   */
+  const resolveJobId = useCallback(
+    async (outputCard: CanvasOutputCard) => {
+      if (outputCard.sourceGenerationId) return outputCard.sourceGenerationId;
+      const { capturedAt } = outputCard.generationSnapshot;
+      const response = await findCanvasJob({
+        projectId,
+        sourceCardId: outputCard.sourceConfigCardId,
+        since: capturedAt,
+        until: listAttempts(outputCard.sourceConfigCardId)
+          .map((card) => card.generationSnapshot.capturedAt)
+          .find((startedAt) => startedAt > capturedAt),
+      });
+      if (!response.ok) {
+        throw new Error(studioT('messages.statusRequestFailed'));
+      }
+      return response.data.job?.wmTaskId ?? null;
+    },
+    [listAttempts, projectId, studioT]
+  );
+
+  const followRunningGeneration = useCallback(
+    (outputCard: CanvasOutputCard, draftCard: CanvasDraftCard) => {
+      if (!isRunningStatus(draftCard.status)) {
+        updateDraftCard(draftCard.id, {
+          status: outputCard.status,
+          error: null,
+        });
+      }
+      void followGeneration(outputCard, draftCard.id);
+    },
+    [followGeneration, updateDraftCard]
+  );
+
+  /**
+   * Gives a running attempt without a job id the job it paid for. Nothing is
+   * submitted, and an attempt without a recorded job is left as it is.
+   */
+  const relinkGeneration = useCallback(
+    async (outputCardId: string) => {
+      const before = canvasCardsRef.current[outputCardId];
+      if (!isCanvasOutputCard(before)) return;
+      const wmTaskId = await resolveJobId(before).catch(() => null);
+      const card = canvasCardsRef.current[outputCardId];
+      if (
+        isUnmountedRef.current ||
+        !wmTaskId ||
+        !isCanvasOutputCard(card) ||
+        !isRunningStatus(card.status) ||
+        card.sourceGenerationId ||
+        followedRunIdsRef.current.has(getRunId(card))
+      ) {
+        return;
+      }
+      const draftCard = canvasCardsRef.current[card.sourceConfigCardId];
+      if (!isCanvasDraftCard(draftCard)) return;
+      followedRunIdsRef.current.add(getRunId(card));
+      updateGenerationOutput(card.id, { sourceGenerationId: wmTaskId });
+      followRunningGeneration(
+        { ...card, sourceGenerationId: wmTaskId },
+        draftCard
+      );
+    },
+    [
+      canvasCardsRef,
+      followRunningGeneration,
+      resolveJobId,
+      updateGenerationOutput,
+    ]
+  );
+
+  /**
+   * Stops the running job of a node. The provider keeps the charge. A node that
+   * nothing follows any more, such as a stuck one, is closed here as well.
+   */
+  const cancelGeneration = useCallback(
+    async (draftId: string) => {
+      // A run or a follow in this Canvas ends the cards itself.
+      const isFollowed = getGenerationActivity(draftId) !== null;
+      if (isFollowed) {
+        cancelRequestedRef.current.add(draftId);
+        // The answer only shows at the next status check.
+        toast(studioT('messages.cancellingGeneration'));
+      }
+      const closeAttempt = (outputCardId: string, error: string) => {
+        updateGenerationOutput(outputCardId, { status: 'failed', error });
+        updateDraftCard(draftId, { status: 'idle', error: null });
+      };
+      const running = listAttempts(draftId).filter((card) =>
+        isRunningStatus(card.status)
+      );
+
+      try {
+        for (const card of running) {
+          // Not sent yet, or its id is on the way: `canSubmit` or
+          // `onSubmitted` of that run finishes the cancel.
+          if (isFollowed && !card.sourceGenerationId) continue;
+          const wmTaskId = await resolveJobId(card);
+          if (!wmTaskId) {
+            closeAttempt(card.id, studioT('messages.generationCancelledNoJob'));
+            continue;
+          }
+          if (!card.sourceGenerationId) {
+            updateGenerationOutput(card.id, { sourceGenerationId: wmTaskId });
+          }
+          const response = await cancelEffect({ projectId, wmTaskId });
+          const status = response.ok ? response.data.status : null;
+          if (status === 'failed') {
+            if (!isFollowed) {
+              closeAttempt(
+                card.id,
+                localizeModelError(
+                  response.data.error ?? studioT('messages.generationFailed'),
+                  studioT
+                )
+              );
+            }
+          } else if (status === 'succeeded') {
+            // It finished first: keep the result.
+            if (!isFollowed) {
+              void followGeneration(
+                { ...card, sourceGenerationId: wmTaskId },
+                draftId
+              );
+            }
+          } else {
+            throw new Error(
+              response.data.error || studioT('messages.cancelFailed')
+            );
+          }
+        }
+        // A node can be left busy without any attempt to cancel.
+        const draftCard = canvasCardsRef.current[draftId];
+        if (
+          !isFollowed &&
+          !running.length &&
+          isCanvasDraftCard(draftCard) &&
+          isRunningStatus(draftCard.status)
+        ) {
+          updateDraftCard(draftId, { status: 'idle', error: null });
+        }
+      } catch (error) {
+        cancelRequestedRef.current.delete(draftId);
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : studioT('messages.cancelFailed')
+        );
+      }
+    },
+    [
+      canvasCardsRef,
+      followGeneration,
+      listAttempts,
+      projectId,
+      resolveJobId,
+      studioT,
+      updateDraftCard,
+      updateGenerationOutput,
+    ]
+  );
+  cancelGenerationRef.current = cancelGeneration;
+
   /**
    * Picks up the submitted jobs of the saved cards: running ones are followed
    * again, and failed ones are checked for a result this Canvas has missed.
@@ -419,7 +622,6 @@ export function useBeatCanvasGenerationRuntime({
     for (const card of Object.values(canvasCardsRef.current)) {
       if (
         !isCanvasOutputCard(card) ||
-        !card.sourceGenerationId ||
         followedRunIdsRef.current.has(getRunId(card))
       ) {
         continue;
@@ -429,24 +631,26 @@ export function useBeatCanvasGenerationRuntime({
       const draftCard = canvasCardsRef.current[card.sourceConfigCardId];
       if (!isCanvasDraftCard(draftCard)) continue;
 
-      followedRunIdsRef.current.add(getRunId(card));
-      if (isFailed) {
-        void recoverFailedGeneration(card, draftCard.id);
+      if (!card.sourceGenerationId) {
+        if (!isFailed && !lookedUpRunIdsRef.current.has(getRunId(card))) {
+          lookedUpRunIdsRef.current.add(getRunId(card));
+          void relinkGeneration(card.id);
+        }
         continue;
       }
-      if (!isRunningStatus(draftCard.status)) {
-        updateDraftCard(draftCard.id, { status: card.status, error: null });
-      }
-      void followGeneration(card, draftCard.id);
+      followedRunIdsRef.current.add(getRunId(card));
+      if (isFailed) void recoverFailedGeneration(card, draftCard.id);
+      else followRunningGeneration(card, draftCard);
     }
   }, [
     canvasCardsRef,
-    followGeneration,
+    followRunningGeneration,
     recoverFailedGeneration,
-    updateDraftCard,
+    relinkGeneration,
   ]);
 
   return {
+    cancelGeneration,
     handleGenerateDraft,
     metadataMap,
     resumeInFlightGenerations,
