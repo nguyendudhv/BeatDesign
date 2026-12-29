@@ -70,6 +70,7 @@ import { useBeatCanvasDraftActions } from './use-beatcanvas-draft-actions';
 import { useGenerationModules } from '@/components/app/use-generation-modules';
 import { useBeatCanvasGenerationRuntime } from './use-beatcanvas-generation-runtime';
 import { useGroupGeneration } from './use-group-generation';
+import { GenerationQueueLeaveGuard } from './generation-queue-leave-guard';
 import { GroupGenerationDialog } from './group-generation-dialog';
 import { CardScheduleDialog } from './card-schedule-dialog';
 import { GenerationJobDialog } from './generation-job-dialog';
@@ -286,6 +287,7 @@ export function BeatCanvasShell({
     updateGenerationOutput,
     completeGenerationOutput,
     removeConnectorBetweenCards,
+    removeCanvasCard,
     removeCanvasCardsForShapes,
     restoreProjectSnapshot: restoreCanvasProjectSnapshot,
     selectedShapeIds,
@@ -532,7 +534,6 @@ export function BeatCanvasShell({
 
   const {
     cancelGeneration,
-    handleGenerateDraft,
     metadataMap,
     resumeInFlightGenerations,
     runGenerateDraft,
@@ -547,6 +548,7 @@ export function BeatCanvasShell({
     createGenerationOutput,
     updateGenerationOutput,
     completeGenerationOutput,
+    removeGenerationOutput: removeCanvasCard,
     setErrorMessage,
     setStatusMessage,
     updateDraftCard,
@@ -882,7 +884,8 @@ export function BeatCanvasShell({
   );
   const {
     groupGeneration,
-    onGenerateChain,
+    onGenerateNode,
+    removeQueued,
     dialogProps: groupGenerationDialogProps,
   } = useGroupGeneration({
     canvasCardsRef,
@@ -890,12 +893,6 @@ export function BeatCanvasShell({
     blockersByCard: generationBlockersByCard,
     runGenerateDraft,
   });
-  const handleGenerateNode = useCallback(
-    (draftId: string) => {
-      if (!onGenerateChain(draftId)) handleGenerateDraft(draftId);
-    },
-    [handleGenerateDraft, onGenerateChain]
-  );
   const frontLayerValue = useMemo<BeatCanvasFrontLayerValue>(
     () => ({
       cards: canvasCards,
@@ -948,7 +945,7 @@ export function BeatCanvasShell({
       onDetachCanvasReference: handleDetachCanvasReference,
       onReorderCanvasReferences: handleReorderCanvasReferences,
       onPinGenerationOutput: handlePinGenerationOutput,
-      onGenerateDraft: handleGenerateNode,
+      onGenerateDraft: onGenerateNode,
     }),
     [
       activeComposerCardId,
@@ -972,7 +969,7 @@ export function BeatCanvasShell({
       handleDraftSoundChange,
       handleDraftTaskTypeChange,
       handleDraftVariantChange,
-      handleGenerateNode,
+      onGenerateNode,
       handleCreatePromptDraft,
       handleAttachCanvasReference,
       handleCreateGenerationFromConnector,
@@ -1893,8 +1890,17 @@ export function BeatCanvasShell({
         </BeatCanvasFrontLayerProvider>
         <GroupGenerationDialog {...groupGenerationDialogProps} />
         <GenerationJobDialog
-          onCancelJob={(nodeId) => void cancelGeneration(nodeId)}
-          onRunAgain={handleGenerateNode}
+          onCancelJob={(nodeId) => {
+            // The provider may have refused it while the dialog was open, which
+            // puts it back in the queue.
+            removeQueued(nodeId);
+            void cancelGeneration(nodeId);
+          }}
+          onRemoveQueued={removeQueued}
+          onRunAgain={onGenerateNode}
+        />
+        <GenerationQueueLeaveGuard
+          waitingCount={groupGeneration.queuedCardIds.size}
         />
         <CardScheduleDialog
           getCard={(nodeId) => canvasCardsRef.current[nodeId]}

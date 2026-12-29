@@ -14,7 +14,12 @@ import {
   isCanvasGenerationCard,
   isCanvasOutputCard,
 } from './canvas-types';
-import { isDraftBusyStatus } from './composer';
+import {
+  getDraftSettingCorrections,
+  getReferenceCounts,
+  isDraftBusyStatus,
+} from './composer';
+import type { QueueReference } from './generation-queue';
 import { resolveCanvasTextReferences } from './text-nodes';
 
 export type GroupGenerationSkipReason =
@@ -33,7 +38,7 @@ export type GroupGenerationPlan = {
 
 type CanvasCards = Record<string, CanvasCard | undefined>;
 
-const isMediaGenerationCard = (
+export const isMediaGenerationCard = (
   card: CanvasCard | undefined
 ): card is CanvasGenerationCard =>
   isCanvasGenerationCard(card) &&
@@ -81,20 +86,35 @@ export function getGenerationInputKey(
     card.modelId
   );
 
+  // Selecting a node makes the composer replace values its model cannot take.
+  // The user did not edit anything, so both readings have to compare equal.
+  const settings = model
+    ? {
+        ...card,
+        ...getDraftSettingCorrections({
+          draftCard: card,
+          model,
+          imageReferenceCount: getReferenceCounts({ draftCard: card, cards })
+            .image,
+          prompt: card.prompt,
+        }),
+      }
+    : card;
+
   return JSON.stringify([
     getCanvasGenerationMode(card),
     card.modelId,
     card.prompt.trim(),
     card.workflowTemplateId,
-    model?.supportedAspectRatios?.length ? card.aspectRatio : null,
-    card.outputQuality,
-    card.duration,
+    model?.supportedAspectRatios?.length ? settings.aspectRatio : null,
+    settings.outputQuality,
+    settings.duration,
     card.language,
     card.mode,
     card.variant,
-    card.quality,
-    card.sound,
-    card.characterOrientation,
+    settings.quality,
+    settings.sound,
+    settings.characterOrientation,
     card.backgroundSource,
     card.referenceCardIds.map((referenceId) => {
       const reference = cards[referenceId];
@@ -119,6 +139,34 @@ const listUnfinishedReferenceIds = (
     const reference = cards[referenceId];
     return isCanvasGenerationCard(reference) && !reference.url;
   });
+
+/** The generation nodes a node takes its input from, as the queue sees them. */
+export function listQueueReferences(
+  cardId: string,
+  cards: CanvasCards,
+  isRunning: (cardId: string) => boolean
+): QueueReference[] {
+  const card = cards[cardId];
+  if (!isCanvasGenerationCard(card)) return [];
+  const referenceIds = [...new Set(card.referenceCardIds)].filter((id) =>
+    isCanvasGenerationCard(cards[id])
+  );
+  if (referenceIds.length === 0) return [];
+  // The attempts say whether a job runs elsewhere. The node's own status does
+  // not: undo can bring back "processing" for a job that ended long ago.
+  const busyIds = new Set(
+    Object.values(cards).flatMap((attempt) =>
+      isCanvasOutputCard(attempt) && isDraftBusyStatus(attempt.status)
+        ? [attempt.sourceConfigCardId]
+        : []
+    )
+  );
+  return referenceIds.map((referenceId) => ({
+    cardId: referenceId,
+    url: cards[referenceId]?.url ?? null,
+    isRunning: isRunning(referenceId) || busyIds.has(referenceId),
+  }));
+}
 
 /**
  * The node and every image or video node it still waits for, prerequisites
@@ -211,13 +259,29 @@ export function planGroupGeneration({
     }
   }
 
-  // A node is placed once everything it waits for is placed. Nodes that never
-  // qualify wait for a card outside this run, or for each other in a cycle.
+  /** Already being generated, or waiting in the queue: its result is coming. */
+  const isAwaited = (cardId: string) => {
+    const card = cards[cardId];
+    return Boolean(
+      isRunning?.(cardId) ||
+        isQueued?.(cardId) ||
+        (isCanvasGenerationCard(card) &&
+          [card, ...(outputsByCardId.get(cardId) ?? [])].some(({ status }) =>
+            isDraftBusyStatus(status)
+          ))
+    );
+  };
+
+  // A node is placed once everything it waits for is placed or on its way.
+  // Nodes that never qualify wait for a card that nothing is generating, or for
+  // each other in a cycle.
   const runnable: GroupGenerationPlan['runnable'] = [];
   const placedIds = new Set<string>();
   for (;;) {
     const next = waiting.find(({ waitsFor }) =>
-      waitsFor.every((cardId) => placedIds.has(cardId))
+      waitsFor.every(
+        (cardId) => placedIds.has(cardId) || isAwaited(cardId)
+      )
     );
     if (!next) break;
     runnable.push(next);
@@ -279,79 +343,4 @@ export function createSubmitGate({
       };
     },
   };
-}
-
-/** `dropped` means that nothing was sent for the node. */
-export type GroupNodeOutcome = 'succeeded' | 'failed' | 'dropped';
-
-/**
- * Submits the planned nodes one after another and follows them side by side. A
- * node whose prerequisite did not succeed in this run is dropped.
- */
-export async function runGroupGeneration({
-  runnable,
-  gate,
-  canStart,
-  run,
-  shouldStop,
-  onDequeued,
-}: {
-  runnable: GroupGenerationPlan['runnable'];
-  gate: ReturnType<typeof createSubmitGate>;
-  /** Re-checked right before each submit; false drops the node. */
-  canStart: (cardId: string) => boolean;
-  run: (
-    cardId: string,
-    hooks: { onSubmitted: () => void }
-  ) => Promise<GroupNodeOutcome>;
-  shouldStop?: () => boolean;
-  /** Called when a node leaves the queue: it was submitted or dropped. */
-  onDequeued?: (cardId: string) => void;
-}): Promise<{ succeeded: string[]; failed: string[]; dropped: string[] }> {
-  const outcomes = new Map<string, Promise<GroupNodeOutcome>>();
-
-  const runNode = async ({
-    cardId,
-    waitsFor,
-  }: GroupGenerationPlan['runnable'][number]): Promise<GroupNodeOutcome> => {
-    const prerequisites = await Promise.all(
-      waitsFor.map((prerequisiteId) => outcomes.get(prerequisiteId))
-    );
-    if (
-      shouldStop?.() ||
-      prerequisites.some((outcome) => outcome !== 'succeeded')
-    ) {
-      onDequeued?.(cardId);
-      return 'dropped';
-    }
-
-    const release = await gate.acquire();
-    let isQueued = true;
-    const leaveQueue = () => {
-      if (!isQueued) return;
-      isQueued = false;
-      release();
-      onDequeued?.(cardId);
-    };
-    try {
-      if (shouldStop?.() || !canStart(cardId)) return 'dropped';
-      return await run(cardId, { onSubmitted: leaveQueue });
-    } catch {
-      return 'failed';
-    } finally {
-      leaveQueue();
-    }
-  };
-
-  for (const node of runnable) outcomes.set(node.cardId, runNode(node));
-
-  const result: Record<GroupNodeOutcome, string[]> = {
-    succeeded: [],
-    failed: [],
-    dropped: [],
-  };
-  for (const [cardId, outcome] of outcomes) {
-    result[await outcome].push(cardId);
-  }
-  return result;
 }

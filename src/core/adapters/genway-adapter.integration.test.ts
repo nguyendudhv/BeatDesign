@@ -131,6 +131,21 @@ test('warns about a possible charge when a submit stays unconfirmed', async () =
   assert.equal(calls.length, 6);
 });
 
+test('only a definite "no free slot" asks for the job to be sent again', async () => {
+  for (const [answers, refusal] of [
+    [[refuse(429, 'too_many_in_flight', { max: 20 })], 'at_capacity'],
+    [Array.from({ length: 6 }, () => refuse(429, 'too_many_jobs')), 'at_capacity'],
+    // An earlier attempt may have created the job, so it must not be repeated.
+    [[refuse(500, 'internal_error'), refuse(429, 'too_many_in_flight')], undefined],
+    [[refuse(503, 'maintenance')], undefined],
+  ] as const) {
+    stubSubmits([...answers]);
+    const result = await createAdapter().adapter.createGeneration(input);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.refusal, refusal);
+  }
+});
+
 test('a refusal after an unanswered attempt still warns about a possible charge', async () => {
   for (const unanswered of [
     () => new TypeError('fetch failed'),

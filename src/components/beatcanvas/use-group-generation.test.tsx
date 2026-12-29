@@ -69,6 +69,8 @@ type Submission = {
   options: { suppressSuccessToast: boolean; suppressResultFocus: boolean };
   accept: () => void;
   finish: (succeeded: boolean) => void;
+  /** The provider has no free slot. */
+  refuse: (isCancelled: boolean) => void;
 };
 
 /** Longer than the pause the gate keeps between two submits. */
@@ -102,15 +104,15 @@ const mountGroup = async (
   const submissions: Submission[] = [];
   const runGenerateDraft = (
     cardId: string,
-    {
-      onSubmitted,
-      canSubmit: _canSubmit,
-      ...options
-    }: Submission['options'] & {
+    hooks?: Submission['options'] & {
       onSubmitted: () => void;
       canSubmit: () => boolean;
+      onAtCapacity: (refusal: { isCancelled: boolean }) => void;
     }
   ) => {
+    assert.ok(hooks);
+    const { onSubmitted, canSubmit: _canSubmit, onAtCapacity, ...options } =
+      hooks;
     const activity = beginGenerationActivity(cardId);
     return new Promise<boolean>((resolve) => {
       submissions.push({
@@ -121,6 +123,11 @@ const mountGroup = async (
           if (succeeded) patchCard(cardId, { url: `/${cardId}.png` });
           activity.end();
           resolve(succeeded);
+        },
+        refuse: (isCancelled) => {
+          onAtCapacity({ isCancelled });
+          activity.end();
+          resolve(false);
         },
       });
     });
@@ -147,19 +154,20 @@ const mountGroup = async (
     queuedIds: () => [...hook.groupGeneration.queuedCardIds],
     clickGroup: () =>
       act(async () => hook.groupGeneration.onGenerateGroup('group-1')),
-    clickNode: async (cardId: string) => {
-      let isTaken = false;
-      await act(async () => {
-        isTaken = hook.onGenerateChain(cardId);
-      });
-      return isTaken;
-    },
+    clickNode: (cardId: string) =>
+      act(async () => hook.onGenerateNode(cardId)),
+    removeQueued: (cardId: string) =>
+      act(async () => {
+        hook.removeQueued(cardId);
+      }),
     confirm: () => act(async () => hook.dialogProps.onConfirm()),
     cancel: () => act(async () => hook.dialogProps.onCancel()),
     /** The provider takes the job. */
     accept: (index: number) => act(async () => submissions[index].accept()),
     finish: (index: number, succeeded: boolean) =>
       act(async () => submissions[index].finish(succeeded)),
+    refuse: (index: number, { isCancelled = false } = {}) =>
+      act(async () => submissions[index].refuse(isCancelled)),
     /** Two clicks that both come before React renders again. */
     confirmTwice: () =>
       act(async () => {
@@ -252,7 +260,7 @@ test('a double click or a second run never submits a node twice', async () => {
   await group.clickGroup();
   await group.confirmTwice();
   assert.deepEqual(group.submittedIds(), ['a']);
-  assert.deepEqual(group.queuedIds(), ['a', 'b']);
+  assert.deepEqual(group.queuedIds(), ['b']);
 
   // `a` is being submitted and `b` waits for its turn.
   await group.clickGroup();
@@ -262,7 +270,7 @@ test('a double click or a second run never submits a node twice', async () => {
   await group.accept(0);
   await waitForNextTurn();
   assert.deepEqual(group.submittedIds(), ['a', 'b']);
-  assert.deepEqual(group.queuedIds(), ['b']);
+  assert.deepEqual(group.queuedIds(), []);
   await group.accept(1);
   assert.deepEqual(group.queuedIds(), []);
 
@@ -375,8 +383,9 @@ test('a queued node that is edited after the confirmation is not submitted', asy
   };
 
   for (const [name, edit] of Object.entries(edits)) {
+    // Both videos, so `a` goes first and `b` waits.
     const group = await mountGroup([
-      createCard('a'),
+      createCard('a', { type: 'video' }),
       createCard('b', { ...video, referenceCardIds: ['script', 'photo'] }),
     ]);
     group.patchCard(
@@ -391,7 +400,7 @@ test('a queued node that is edited after the confirmation is not submitted', asy
     group.patchCard('photo', createCard('photo', { kind: 'asset', url: '/p.png' }));
     await group.clickGroup();
     await group.confirm();
-    assert.deepEqual(group.queuedIds(), ['a', 'b'], name);
+    assert.deepEqual(group.queuedIds(), ['b'], name);
 
     const { id, patch } = edit();
     group.patchCard(id, patch);
@@ -415,7 +424,7 @@ const chain = () => [
 test('generating a node first runs, in order, the nodes it waits for', async () => {
   const group = await mountGroup(chain());
 
-  assert.equal(await group.clickNode('three'), true);
+  await group.clickNode('three');
   assert.equal(group.dialog().open, true);
   assert.deepEqual(group.dialog().steps, ['one', 'two', 'three']);
   assert.deepEqual(group.submittedIds(), []);
@@ -438,22 +447,135 @@ test('generating a node first runs, in order, the nodes it waits for', async () 
   await group.unmount();
 });
 
-test('a node that waits for nothing is generated as before', async () => {
+test('a node that waits for nothing is generated without asking', async () => {
   const group = await mountGroup(chain());
 
-  assert.equal(await group.clickNode('one'), false);
+  await group.clickNode('one');
+
   assert.equal(group.dialog().open, false);
+  assert.deepEqual(group.submittedIds(), ['one']);
+  assert.deepEqual(group.submissions[0].options, {
+    suppressSuccessToast: false,
+    suppressResultFocus: false,
+  });
+  await group.accept(0);
+  await group.finish(0, true);
   await group.unmount();
 });
 
 test('a chain that cannot reach the node says why and submits nothing', async () => {
   const group = await mountGroup(chain(), { two: ['This model is off.'] });
 
-  assert.equal(await group.clickNode('three'), true);
+  await group.clickNode('three');
   assert.equal(group.dialog().open, false);
   // The node that stands in the way is named.
   assert.match(String(lastToast().title), /two/);
   assert.match(String(lastToast().description), /not ready/);
   assert.deepEqual(group.submittedIds(), []);
+  await group.unmount();
+});
+
+const stillAndClip = () => [
+  createCard('still'),
+  createCard('clip', { type: 'video', referenceCardIds: ['still'] }),
+];
+
+test('a video asked for while its picture is generating follows it', async () => {
+  const group = await mountGroup(stillAndClip());
+
+  await group.clickNode('still');
+  await group.accept(0);
+  await group.clickNode('clip');
+
+  // No question: only the node that was clicked is new.
+  assert.equal(group.dialog().open, false);
+  assert.deepEqual(group.submittedIds(), ['still']);
+  assert.deepEqual(group.queuedIds(), ['clip']);
+
+  await group.finish(0, true);
+  await waitForNextTurn();
+  assert.deepEqual(group.submittedIds(), ['still', 'clip']);
+  await group.accept(1);
+  await group.finish(1, true);
+  await group.unmount();
+});
+
+test('a picture that is already running elsewhere is waited for', async () => {
+  const group = await mountGroup(stillAndClip());
+  const running = beginGenerationActivity('still');
+
+  await group.clickGroup();
+  assert.equal(group.dialog().submitCount, 1);
+  assert.deepEqual(group.dialog().skipReasons, ['1 still generating']);
+  await group.confirm();
+  assert.deepEqual(group.submittedIds(), []);
+  assert.deepEqual(group.queuedIds(), ['clip']);
+
+  group.patchCard('still', { url: '/still.png' });
+  await act(async () => running.end());
+  assert.deepEqual(group.submittedIds(), ['clip']);
+  await group.accept(0);
+  await group.finish(0, true);
+  await group.unmount();
+});
+
+test('a waiting video is not sent when its picture fails', async () => {
+  const group = await mountGroup(stillAndClip());
+
+  await group.clickNode('still');
+  await group.accept(0);
+  await group.clickNode('clip');
+  await group.finish(0, false);
+  await waitForNextTurn();
+
+  assert.deepEqual(group.submittedIds(), ['still']);
+  assert.deepEqual(group.queuedIds(), []);
+  assert.deepEqual(lastToast(), {
+    title: '“clip” was not sent',
+    description: 'A node it uses has no new result.',
+  });
+  await group.unmount();
+});
+
+test('a node taken out of the queue is not sent', async () => {
+  const group = await mountGroup(stillAndClip());
+
+  await group.clickNode('still');
+  await group.accept(0);
+  await group.clickNode('clip');
+  await group.removeQueued('clip');
+  const toastsBefore = toast.getHistory().length;
+  await group.finish(0, true);
+  await waitForNextTurn();
+
+  assert.deepEqual(group.submittedIds(), ['still']);
+  assert.deepEqual(group.queuedIds(), []);
+  assert.equal(toast.getHistory().length, toastsBefore);
+  await group.unmount();
+});
+
+test('a node the provider has no slot for goes back to the queue', async () => {
+  const group = await mountGroup([createCard('a')]);
+  const toastsBefore = toast.getHistory().length;
+
+  await group.clickNode('a');
+  await group.refuse(0);
+
+  assert.deepEqual(group.queuedIds(), ['a']);
+  assert.equal(toast.getHistory().length, toastsBefore);
+  // Clicking it again does not add a second job.
+  await group.clickNode('a');
+  assert.equal(lastToast().title, '“a” is already in the queue');
+  await group.unmount();
+});
+
+test('a node cancelled while the provider was refusing it is not sent again', async () => {
+  const group = await mountGroup([createCard('a')]);
+
+  await group.clickNode('a');
+  await group.refuse(0, { isCancelled: true });
+
+  assert.deepEqual(group.queuedIds(), []);
+  assert.deepEqual(group.submittedIds(), ['a']);
   await group.unmount();
 });

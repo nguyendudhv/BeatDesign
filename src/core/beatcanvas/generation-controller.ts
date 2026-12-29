@@ -494,6 +494,11 @@ type RunDraftGenerationParams = {
    * the card ready to generate.
    */
   canSubmit?: () => boolean;
+  /**
+   * Called instead of failing the card when the provider had no free slot. The
+   * card is left ready to generate, and the caller removes the empty attempt.
+   */
+  onAtCapacity?: (outputCardId: string) => boolean | void;
 };
 
 export const runDraftGeneration = async ({
@@ -519,6 +524,7 @@ export const runDraftGeneration = async ({
   onProgress,
   onSubmitted,
   canSubmit = () => true,
+  onAtCapacity,
 }: RunDraftGenerationParams) => {
   let currentCard = getCurrentCard(draftId);
   if (
@@ -662,6 +668,16 @@ export const runDraftGeneration = async ({
         'request',
         response.data.error || translate('messages.generationRequestFailed')
       );
+    }
+
+    // `false` means nobody can send it again, so it fails like any refusal.
+    if (
+      response.data.refusal === 'at_capacity' &&
+      onAtCapacity &&
+      onAtCapacity(outputCardId) !== false
+    ) {
+      updateDraftCard(draftId, { status: 'idle', error: null });
+      return false;
     }
 
     let output = response.data.output;

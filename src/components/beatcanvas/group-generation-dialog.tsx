@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { MAX_PARALLEL_GENERATIONS } from '@/core/beatcanvas/generation-queue';
 import { useTranslations } from '@/core/workspace-lib/shims/next-intl';
 
 type GroupGenerationCounts = {
@@ -82,7 +83,8 @@ export function GroupGenerationDialog({
             })}
           </DialogTitle>
           <DialogDescription className="text-[13px] leading-6 text-[var(--beat-text-2)]">
-            {t('generateGroupCost')}
+            {t('generateGroupCost')}{' '}
+            {t('generateGroupQueueNote', { limit: MAX_PARALLEL_GENERATIONS })}
           </DialogDescription>
         </DialogHeader>
         <GroupGenerationSummary {...counts} />

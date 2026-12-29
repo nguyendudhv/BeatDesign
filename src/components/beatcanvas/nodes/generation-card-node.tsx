@@ -5,7 +5,7 @@ import {
   type NodeProps,
   useInternalNode,
 } from '@xyflow/react';
-import { RotateCw, ScanSearch, Sparkles, X } from 'lucide-react';
+import { Clock, RotateCw, ScanSearch, Sparkles, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -24,7 +24,10 @@ import { getBeatCanvasNodeCopy } from './beatcanvas-node-copy';
 import { CardScheduleChip } from './card-schedule-chip';
 import type { BeatCanvasFlowNode } from '../react-flow/beatcanvas-react-flow-types';
 import { fireGenerationCardHover } from '../beatcanvas-generation-hover-bridge';
-import { useGenerationActivity } from '../generation-activity-store';
+import {
+  useGenerationActivity,
+  useQueuedGeneration,
+} from '../generation-activity-store';
 import { GenerationErrorText } from '../generation-error-text';
 import { GENERATION_JOB_ACTION_EVENT } from '../generation-job-action';
 
@@ -166,6 +169,26 @@ function GenerationProgress({
   );
 }
 
+/** Covers the card of a node that has not been sent yet. */
+function GenerationQueued({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      data-generation-queued="true"
+      className="absolute inset-0 z-[3] flex flex-col items-center justify-center gap-2.5 px-4 text-center"
+      style={{
+        borderRadius: CARD_RADIUS,
+        background: 'rgba(8,9,10,0.62)',
+        color: 'var(--beat-text-1)',
+        pointerEvents: 'none',
+      }}
+    >
+      <Clock aria-hidden="true" size={28} strokeWidth={1.6} />
+      <span className="text-[12px] font-semibold leading-4">{label}</span>
+    </div>
+  );
+}
+
 function GenerationFailure({
   title,
   message,
@@ -202,6 +225,7 @@ export function GenerationCardNode({
   const props = data.props;
   const internalNode = useInternalNode(id);
   const activity = useGenerationActivity(id);
+  const queuedState = useQueuedGeneration(id);
   if (!('status' in props)) return null;
 
   const {
@@ -221,7 +245,8 @@ export function GenerationCardNode({
   // The activity starts with the click, before the first saved status change.
   const isBusy =
     activity !== null || status === 'pending' || status === 'processing';
-  const isFailed = status === 'failed' && !isBusy;
+  const isQueued = queuedState !== null && !isBusy;
+  const isFailed = status === 'failed' && !isBusy && !isQueued;
   const hasResult = Boolean(
     latestOutputUrl ||
       latestOutputText ||
@@ -253,9 +278,11 @@ export function GenerationCardNode({
       ? null
       : isBusy
         ? 'cancel'
-        : hasResult || isFailed
-          ? 'run-again'
-          : null;
+        : isQueued
+          ? 'dequeue'
+          : hasResult || isFailed
+            ? 'run-again'
+            : null;
   const requestJobAction = () => {
     window.dispatchEvent(
       new CustomEvent(GENERATION_JOB_ACTION_EVENT, {
@@ -606,6 +633,16 @@ export function GenerationCardNode({
           />
         ) : null}
 
+        {isQueued && !isCompactActionNode ? (
+          <GenerationQueued
+            label={
+              queuedState === 'reference'
+                ? shapeCopy.queuedForReferences
+                : shapeCopy.queuedForSlot
+            }
+          />
+        ) : null}
+
         {jobAction ? (
           <button
             type="button"
@@ -619,12 +656,16 @@ export function GenerationCardNode({
               requestJobAction();
             }}
           >
-            {jobAction === 'cancel' ? (
-              <X aria-hidden="true" size={12} strokeWidth={2.2} />
-            ) : (
+            {jobAction === 'run-again' ? (
               <RotateCw aria-hidden="true" size={12} strokeWidth={2.2} />
+            ) : (
+              <X aria-hidden="true" size={12} strokeWidth={2.2} />
             )}
-            {jobAction === 'cancel' ? shapeCopy.cancelJob : shapeCopy.runAgain}
+            {jobAction === 'cancel'
+              ? shapeCopy.cancelJob
+              : jobAction === 'dequeue'
+                ? shapeCopy.removeFromQueue
+                : shapeCopy.runAgain}
           </button>
         ) : null}
 

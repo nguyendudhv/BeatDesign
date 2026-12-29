@@ -36,6 +36,7 @@ export async function waitForGenerationResult({
   modelId,
   onStatus,
   shouldStop = () => false,
+  pollWhileHidden = () => false,
   getEffectStatusImpl = defaultGetEffectStatus,
   sleepImpl = sleep,
   pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
@@ -44,6 +45,8 @@ export async function waitForGenerationResult({
   modelId?: string;
   onStatus?: (status: EffectClientStatus, progress: number | null) => void;
   shouldStop?: () => boolean;
+  /** A hidden page is not polled unless something waits for this job to end. */
+  pollWhileHidden?: () => boolean;
   getEffectStatusImpl?: typeof defaultGetEffectStatus;
   sleepImpl?: (ms: number) => Promise<void>;
   pollIntervalMs?: number;
@@ -51,7 +54,7 @@ export async function waitForGenerationResult({
   let lastOutput: unknown = null;
 
   while (!shouldStop()) {
-    if (!isPageHidden()) {
+    if (!isPageHidden() || pollWhileHidden()) {
       const response = await getEffectStatusImpl({
         wmTaskId,
         modelId,

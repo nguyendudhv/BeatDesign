@@ -462,6 +462,12 @@ const canRetrySubmit = (error: unknown) =>
   (isTransientGenwayError(error) &&
     !(error instanceof GenwayApiError && FINAL_SUBMIT_CODES.has(error.code ?? '')));
 
+/** Refusals that only mean "not now": too many running, or too many this minute. */
+const CAPACITY_CODES = new Set(['too_many_in_flight', 'too_many_jobs']);
+
+const isAtCapacity = (error: unknown) =>
+  error instanceof GenwayApiError && CAPACITY_CODES.has(error.code ?? '');
+
 /** A throttled submit never started; every other retryable failure might have. */
 const mayHaveCreatedJob = (error: unknown) =>
   !(error instanceof GenwayApiError && error.status === 429);
@@ -575,6 +581,9 @@ export class GenwayAdapter extends BaseAdapter {
       return {
         status: 'failed',
         error: error instanceof Error ? error.message : 'Genway request failed',
+        // `submit` throws Genway's own refusal only when no earlier attempt
+        // can have created the job.
+        ...(isAtCapacity(error) ? { refusal: 'at_capacity' as const } : {}),
       };
     }
   }

@@ -39,6 +39,8 @@ type GenerateResponse = {
   wmTaskId?: string;
   output?: unknown;
   error?: string;
+  /** Set when the provider had no free slot and created nothing. */
+  refusal?: 'at_capacity';
 };
 
 type StatusResponse = {

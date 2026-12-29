@@ -260,6 +260,7 @@ const openCanvas = async (server: Server) => {
         return id;
       },
       updateGenerationOutput: state.updateCanvasCard,
+      removeGenerationOutput: state.removeCanvasCard,
       completeGenerationOutput: ({ outputCardId, draftCard, url }) => {
         state.updateCanvasCard(outputCardId, { status: 'succeeded', url });
         setCanvasCard({
@@ -334,7 +335,9 @@ const openCanvas = async (server: Server) => {
     return open;
   };
   const generateAlone = async () => {
-    await act(async () => canvas.runtime.handleGenerateDraft('a'));
+    await act(async () => {
+    void canvas.runtime.runGenerateDraft('a');
+  });
     await settle();
   };
   return {

@@ -1,3 +1,4 @@
+import type { QueuedGenerationState } from '@/core/beatcanvas/generation-queue';
 import { useCallback, useSyncExternalStore } from 'react';
 
 /**
@@ -50,14 +51,33 @@ export function beginGenerationActivity(
 export const getGenerationActivity = (cardId: string) =>
   activities.get(cardId) ?? null;
 
-export function clearGenerationActivities() {
-  if (activities.size === 0) return;
-  activities.clear();
-  owners.clear();
+/** How many jobs this tab is sending or following. */
+export const countGenerationActivities = () => activities.size;
+
+/** Cards that wait in this tab's queue, and what each one waits for. */
+let queued: ReadonlyMap<string, QueuedGenerationState> = new Map();
+
+export function setQueuedGenerations(
+  next: ReadonlyMap<string, QueuedGenerationState>
+) {
+  queued = next;
   notify();
 }
 
-const subscribe = (listener: () => void) => {
+export const getQueuedGeneration = (cardId: string) =>
+  queued.get(cardId) ?? null;
+
+export const hasQueuedGenerations = () => queued.size > 0;
+
+export function clearGenerationActivities() {
+  if (activities.size === 0 && queued.size === 0) return;
+  activities.clear();
+  owners.clear();
+  queued = new Map();
+  notify();
+}
+
+export const subscribeGenerationActivity = (listener: () => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -69,5 +89,18 @@ export function useGenerationActivity(cardId: string) {
     () => getGenerationActivity(cardId),
     [cardId]
   );
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(
+    subscribeGenerationActivity,
+    getSnapshot,
+    getSnapshot
+  );
+}
+
+export function useQueuedGeneration(cardId: string) {
+  const getSnapshot = useCallback(() => getQueuedGeneration(cardId), [cardId]);
+  return useSyncExternalStore(
+    subscribeGenerationActivity,
+    getSnapshot,
+    getSnapshot
+  );
 }

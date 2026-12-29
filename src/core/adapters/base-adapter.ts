@@ -16,6 +16,8 @@ export type GenerationResult = {
   status: 'succeeded' | 'failed' | 'processing' | 'pending';
   output?: unknown;
   error?: string;
+  /** The provider had no free slot: nothing was created, so try again later. */
+  refusal?: 'at_capacity';
 };
 
 export type CreateGenerationOptions = {

@@ -96,3 +96,32 @@ test('each check passes on the progress the provider reported', async () => {
     ['succeeded', 100],
   ]);
 });
+
+test('a hidden page is only polled while something waits for the job', async () => {
+  const globals = globalThis as { document?: unknown };
+  globals.document = { visibilityState: 'hidden' };
+  try {
+    for (const [isWaitedFor, expected] of [
+      [false, 0],
+      [true, 1],
+    ] as const) {
+      let checks = 0;
+      let rounds = 0;
+      await waitForGenerationResult({
+        wmTaskId: 'generation-1',
+        sleepImpl: async () => {
+          rounds += 1;
+        },
+        shouldStop: () => rounds >= 3 || checks > 0,
+        pollWhileHidden: () => isWaitedFor,
+        getEffectStatusImpl: async () => {
+          checks += 1;
+          return ok('succeeded');
+        },
+      });
+      assert.equal(checks, expected);
+    }
+  } finally {
+    delete globals.document;
+  }
+});

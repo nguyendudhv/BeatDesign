@@ -22,9 +22,11 @@ import {
  */
 export function GenerationJobDialog({
   onCancelJob,
+  onRemoveQueued,
   onRunAgain,
 }: {
   onCancelJob: (nodeId: string) => void;
+  onRemoveQueued: (nodeId: string) => void;
   onRunAgain: (nodeId: string) => void;
 }) {
   const t = useTranslations('AppShell.studio.jobDialog');
@@ -33,13 +35,19 @@ export function GenerationJobDialog({
 
   useEffect(() => {
     const handleRequest = (event: Event) => {
-      setRequest((event as CustomEvent<GenerationJobAction>).detail);
+      const detail = (event as CustomEvent<GenerationJobAction>).detail;
+      // Nothing was sent or charged yet, so there is nothing to ask about.
+      if (detail.action === 'dequeue') {
+        onRemoveQueued(detail.nodeId);
+        return;
+      }
+      setRequest(detail);
       setOpen(true);
     };
     window.addEventListener(GENERATION_JOB_ACTION_EVENT, handleRequest);
     return () =>
       window.removeEventListener(GENERATION_JOB_ACTION_EVENT, handleRequest);
-  }, []);
+  }, [onRemoveQueued]);
 
   // The request is kept while the dialog closes, so its text does not change.
   if (!request) return null;

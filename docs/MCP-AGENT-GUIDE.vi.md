@@ -743,6 +743,9 @@ Gặp cùng một lỗi hai lần thì dừng và báo người dùng, không l�
 - Tích hợp Genway được viết theo tài liệu API và **chưa được kiểm chứng bằng lệnh gọi trả
   phí thật**.
 - `bdesign_editor_snapshot` không render hình.
+- Hàng đợi 20 job chạy song song chỉ có trên Canvas trong trình duyệt.
+  `bdesign_generation_submit` gửi ngay; khi Genway báo đã đủ số job đang chạy, hãy đợi một job
+  xong rồi gửi lại.
 - Không có tool xóa Project, xóa Asset, hủy job, xem giá hay số dư.
 - Lịch sử lệnh là nhật ký có giới hạn dùng cho gửi lại, không phải nhật ký kiểm toán.
 - Tối đa 500 thao tác mỗi lô; thân yêu cầu HTTP tối đa 2 MB.

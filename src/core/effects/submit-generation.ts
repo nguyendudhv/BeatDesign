@@ -373,6 +373,7 @@ export async function submitEffectGeneration({
       wmTaskId: generationId,
       output,
       error: status === 'failed' ? result.error ?? 'Generation failed.' : null,
+      ...(result.refusal ? { refusal: result.refusal } : {}),
     },
   });
 

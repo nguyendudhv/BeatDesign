@@ -23,6 +23,9 @@ type BeatCanvasNodeCopy = {
   latestResult: string;
   viewResult: string;
   cancelJob: string;
+  queuedForReferences: string;
+  queuedForSlot: string;
+  removeFromQueue: string;
   runAgain: string;
   setSchedule: string;
   editSchedule: string;
@@ -112,6 +115,18 @@ const getNodeCopyForLocale = (locale: BeatCanvasNodeLocale): BeatCanvasNodeCopy 
   ),
   viewResult: m['AppShell.studio.canvas.shapes.viewResult']({}, { locale }),
   cancelJob: m['AppShell.studio.canvas.shapes.cancelJob']({}, { locale }),
+  queuedForReferences: m['AppShell.studio.canvas.shapes.queuedForReferences'](
+    {},
+    { locale }
+  ),
+  queuedForSlot: m['AppShell.studio.canvas.shapes.queuedForSlot'](
+    {},
+    { locale }
+  ),
+  removeFromQueue: m['AppShell.studio.canvas.shapes.removeFromQueue'](
+    {},
+    { locale }
+  ),
   runAgain: m['AppShell.studio.canvas.shapes.runAgain']({}, { locale }),
   setSchedule: m['AppShell.studio.canvas.shapes.setSchedule']({}, { locale }),
   editSchedule: m['AppShell.studio.canvas.shapes.editSchedule'](

@@ -72,3 +72,69 @@ test('Canvas waits for durable draft flush before precheck and identifies its re
   assert.equal(await pending, false);
   assert.deepEqual(calls, ['flush', 'build', 'output', 'precheck']);
 });
+
+test('a job the provider had no slot for leaves the node ready, without an error', async () => {
+  let card = {
+    ...buildTextCard({ id: 'source', name: 'Synthetic draft' }),
+    kind: 'generation',
+    type: 'image',
+    prompt: 'A still',
+    modelId: 'model',
+  } as CanvasDraftCard;
+  const removed: string[] = [];
+  const errors: string[] = [];
+  const run = (onAtCapacity?: (outputCardId: string) => boolean | void) =>
+    runDraftGeneration({
+      draftId: card.id,
+      getCurrentCard: () => card,
+      buildEffectInput: async () =>
+        ({
+          modelId: 'model',
+          model: { id: 'model', name: 'Synthetic model' },
+          input: { prompt: card.prompt },
+        }) as never,
+      updateDraftCard: (_, patch) => {
+        card = { ...card, ...patch };
+      },
+      createGenerationOutput: () => 'output',
+      updateGenerationOutput: () => {},
+      completeGenerationOutput: () => null,
+      setStatusMessage: () => {},
+      setErrorMessage: () => {},
+      getStatusLabel: (value) => value,
+      translate: (value) => value,
+      notifySuccess: () => {},
+      notifyError: (message) => errors.push(message),
+      precheckEffectImpl: async () =>
+        ({ ok: true, data: { uploadIntentToken: 'intent' } }) as never,
+      generateEffectImpl: async () =>
+        ({
+          ok: true,
+          status: 200,
+          data: {
+            status: 'failed',
+            refusal: 'at_capacity',
+            error: 'Too many Genway jobs are already running.',
+          },
+        }) as never,
+      pollEffectUntilCompleteImpl: async () => null,
+      onAtCapacity,
+    });
+
+  assert.equal(
+    await run((outputCardId) => {
+      removed.push(outputCardId);
+    }),
+    false
+  );
+  assert.deepEqual(removed, ['output']);
+  assert.equal(card.status, 'idle');
+  assert.deepEqual(errors, []);
+
+  // Without a queue to send it again, it is an ordinary failure.
+  assert.equal(await run(), false);
+  assert.equal(errors.length, 1);
+  // So it is when the queue has gone and declines.
+  assert.equal(await run(() => false), false);
+  assert.equal(errors.length, 2);
+});

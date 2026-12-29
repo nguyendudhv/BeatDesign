@@ -1,10 +1,11 @@
 import type { CanvasCard } from '@/core/beatcanvas/canvas-types';
+import { createGenerationQueue } from '@/core/beatcanvas/generation-queue';
 import {
-  createSubmitGate,
   getGenerationInputKey,
+  isMediaGenerationCard,
   listGenerationChain,
+  listQueueReferences,
   planGroupGeneration,
-  runGroupGeneration,
   type GroupGenerationPlan,
   type GroupGenerationSkipReason,
 } from '@/core/beatcanvas/group-generation';
@@ -20,7 +21,12 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 
-import { getGenerationActivity } from './generation-activity-store';
+import {
+  countGenerationActivities,
+  getGenerationActivity,
+  setQueuedGenerations,
+  subscribeGenerationActivity,
+} from './generation-activity-store';
 import type { GroupGenerationDialogProps } from './group-generation-dialog';
 
 const SKIP_REASONS: GroupGenerationSkipReason[] = [
@@ -32,6 +38,8 @@ const SKIP_REASONS: GroupGenerationSkipReason[] = [
   'missing_reference',
 ];
 const OUTCOMES = ['succeeded', 'failed', 'dropped'] as const;
+/** A video takes several times as long as a picture. */
+const VIDEO_WEIGHT = 3;
 
 const describeSkipped = (
   t: ReturnType<typeof useTranslations>,
@@ -43,9 +51,11 @@ const describeSkipped = (
   });
 
 /**
- * Submits every image and video node of a Canvas group after the user confirms
- * it. Nodes wait here, in this tab only, until it is their turn; a submitted
- * one is an ordinary generation from then on.
+ * Generates the image and video nodes of one Canvas: a whole group after the
+ * user confirms it, or one node. They all go through one queue, which keeps to
+ * the provider's limit on running jobs and sends a node once the nodes it uses
+ * have their results. The queue lives in this tab; a sent job is an ordinary
+ * generation from then on.
  */
 export function useGroupGeneration({
   canvasCardsRef,
@@ -58,27 +68,37 @@ export function useGroupGeneration({
   blockersByCard: Record<string, string[] | undefined>;
   runGenerateDraft: (
     draftId: string,
-    options: {
+    options?: {
       suppressSuccessToast: boolean;
       suppressResultFocus: boolean;
       onSubmitted: () => void;
       canSubmit: () => boolean;
+      onAtCapacity: (refusal: { isCancelled: boolean }) => void;
     }
   ) => Promise<boolean>;
 }) {
   const t = useTranslations('Organization');
-  // A run outlives many renders, so it reads the newest values from here.
+  // A queued node outlives many renders, so it reads the newest values here.
   const latestRef = useRef({ organization, blockersByCard, runGenerateDraft, t });
   latestRef.current = { organization, blockersByCard, runGenerateDraft, t };
 
-  const [gate] = useState(() => createSubmitGate());
-  // The ref decides, because a second click can come before the next render.
-  const queuedIdsRef = useRef<ReadonlySet<string>>(new Set());
-  const [queuedCardIds, setQueuedCardIds] = useState(queuedIdsRef.current);
-  const setQueuedIds = useCallback((ids: ReadonlySet<string>) => {
-    queuedIdsRef.current = ids;
-    setQueuedCardIds(ids);
-  }, []);
+  const [queuedCardIds, setQueuedCardIds] = useState<ReadonlySet<string>>(
+    () => new Set<string>()
+  );
+  const [queue] = useState(() =>
+    createGenerationQueue({
+      listReferences: (cardId) =>
+        listQueueReferences(cardId, canvasCardsRef.current, (id) =>
+          Boolean(getGenerationActivity(id))
+        ),
+      isRunning: (cardId) => Boolean(getGenerationActivity(cardId)),
+      countRunning: countGenerationActivities,
+      onChange: (waiting) => {
+        setQueuedGenerations(waiting);
+        setQueuedCardIds(new Set(waiting.keys()));
+      },
+    })
+  );
 
   const pendingRef = useRef<{
     replan: () => GroupGenerationPlan;
@@ -99,10 +119,16 @@ export function useGroupGeneration({
   const isUnmountedRef = useRef(false);
   useEffect(() => {
     isUnmountedRef.current = false;
+    queue.resume();
+    const unsubscribe = subscribeGenerationActivity(queue.poke);
     return () => {
       isUnmountedRef.current = true;
+      unsubscribe();
+      queue.stop();
     };
-  }, []);
+  }, [queue]);
+  // A result can also arrive without a job of this tab, for example over MCP.
+  useEffect(() => queue.poke());
 
   const planCards = useCallback(
     (
@@ -131,9 +157,9 @@ export function useGroupGeneration({
     (groupId: string) =>
       planCards(
         latestRef.current.organization?.groups[groupId]?.memberCardIds ?? [],
-        { isQueued: (cardId) => queuedIdsRef.current.has(cardId) }
+        { isQueued: queue.has }
       ),
-    [planCards]
+    [planCards, queue]
   );
 
   const notifyNothingToGenerate = useCallback((plan: GroupGenerationPlan) => {
@@ -167,49 +193,129 @@ export function useGroupGeneration({
     [notifyNothingToGenerate, planGroup]
   );
 
+  /** Puts one node in the queue. It is sent as asked now, or not at all. */
+  const enqueue = useCallback(
+    (
+      cardId: string,
+      {
+        isBatch,
+        requestedCardId,
+      }: { isBatch: boolean; requestedCardId?: string }
+    ) => {
+      const readInputKey = () =>
+        getGenerationInputKey(cardId, canvasCardsRef.current);
+      const askedKey = readInputKey();
+      // A node can wait for minutes, and the user goes on editing meanwhile.
+      const isAsAsked = () => readInputKey() === askedKey;
+
+      return queue.add({
+        cardId,
+        weight:
+          canvasCardsRef.current[cardId]?.type === 'video' ? VIDEO_WEIGHT : 1,
+        canStart: () =>
+          isAsAsked() &&
+          (isBatch
+            ? planCards([cardId], { requestedCardId }).runnable.length > 0
+            : !getGenerationActivity(cardId)),
+        start: async ({ onSubmitted }) => {
+          let isWithdrawn = false;
+          let refusal: 'refused' | 'cancelled' | null = null;
+          const succeeded = await latestRef.current.runGenerateDraft(cardId, {
+            suppressSuccessToast: isBatch,
+            suppressResultFocus: isBatch,
+            onSubmitted,
+            canSubmit: () => {
+              isWithdrawn = !isAsAsked();
+              return !isWithdrawn;
+            },
+            onAtCapacity: ({ isCancelled }) => {
+              refusal = isCancelled ? 'cancelled' : 'refused';
+            },
+          });
+          if (refusal) return refusal;
+          if (isWithdrawn) return 'changed';
+          return succeeded ? 'succeeded' : 'failed';
+        },
+      });
+    },
+    [canvasCardsRef, planCards, queue]
+  );
+
+  const generateNode = useCallback(
+    async (cardId: string) => {
+      const result = await enqueue(cardId, { isBatch: false });
+      if (result.outcome !== 'dropped' || isUnmountedRef.current) return;
+      // The user took it out, so there is nothing to tell them.
+      if (result.reason !== 'reference' && result.reason !== 'changed') return;
+      const { t } = latestRef.current;
+      toast.warning(
+        t('generationQueueNotSent', {
+          name: canvasCardsRef.current[cardId]?.name || cardId,
+        }),
+        { description: t(`generationQueueDropped_${result.reason}`) }
+      );
+    },
+    [canvasCardsRef, enqueue]
+  );
+
   /**
-   * For a node that waits for other nodes: asks to run them in order. Returns
-   * false for any other node, which is then generated on its own.
+   * One node. Nodes that were never generated and that it uses are offered
+   * first, in order; nodes already on their way are simply waited for.
    */
-  const onGenerateChain = useCallback(
+  const onGenerateNode = useCallback(
     (cardId: string) => {
-      const cardIds = listGenerationChain(cardId, canvasCardsRef.current);
-      if (cardIds.length < 2) return false;
-      const replan = () =>
-        planCards(cardIds, {
-          isQueued: (id) => queuedIdsRef.current.has(id),
-          requestedCardId: cardId,
-        });
-      const plan = replan();
+      // Only image and video jobs take turns; anything else explains itself.
+      if (!isMediaGenerationCard(canvasCardsRef.current[cardId])) {
+        void latestRef.current.runGenerateDraft(cardId);
+        return;
+      }
       const { t } = latestRef.current;
       const nameOf = (id: string) => canvasCardsRef.current[id]?.name || id;
-      if (!plan.runnable.some((node) => node.cardId === cardId)) {
-        // Name the node in the way, not the ones only held up by it.
-        const cause =
-          plan.skipped.find((node) => node.reason !== 'missing_reference') ??
-          plan.skipped[0];
-        toast.warning(
-          t('generateChainBlocked', { name: nameOf(cause?.cardId ?? cardId) }),
-          { description: cause && describeSkipped(t, [cause]).join() }
-        );
-        return true;
+      if (queue.has(cardId)) {
+        toast(t('generationQueueAlready', { name: nameOf(cardId) }));
+        return;
       }
-      pendingRef.current = {
-        replan,
-        cardIds: new Set(plan.runnable.map((node) => node.cardId)),
-        requestedCardId: cardId,
-      };
-      setConfirmation({
-        open: true,
-        groupName: nameOf(cardId),
-        submitCount: plan.runnable.length,
-        skippedCount: 0,
-        skipReasons: [],
-        steps: plan.runnable.map((node) => nameOf(node.cardId)),
-      });
-      return true;
+      if (getGenerationActivity(cardId)) return;
+
+      const cardIds = listGenerationChain(cardId, canvasCardsRef.current);
+      if (cardIds.length > 1) {
+        const replan = () =>
+          planCards(cardIds, {
+            isQueued: queue.has,
+            requestedCardId: cardId,
+          });
+        const plan = replan();
+        if (!plan.runnable.some((node) => node.cardId === cardId)) {
+          // Name the node in the way, not the ones only held up by it.
+          const cause =
+            plan.skipped.find((node) => node.reason !== 'missing_reference') ??
+            plan.skipped[0];
+          toast.warning(
+            t('generateChainBlocked', { name: nameOf(cause?.cardId ?? cardId) }),
+            { description: cause && describeSkipped(t, [cause]).join() }
+          );
+          return;
+        }
+        if (plan.runnable.length > 1) {
+          pendingRef.current = {
+            replan,
+            cardIds: new Set(plan.runnable.map((node) => node.cardId)),
+            requestedCardId: cardId,
+          };
+          setConfirmation({
+            open: true,
+            groupName: nameOf(cardId),
+            submitCount: plan.runnable.length,
+            skippedCount: 0,
+            skipReasons: [],
+            steps: plan.runnable.map((node) => nameOf(node.cardId)),
+          });
+          return;
+        }
+      }
+      void generateNode(cardId);
     },
-    [canvasCardsRef, planCards]
+    [canvasCardsRef, generateNode, planCards, queue]
   );
 
   const onCancel = useCallback(() => {
@@ -223,66 +329,34 @@ export function useGroupGeneration({
       runnable: GroupGenerationPlan['runnable'],
       requestedCardId?: string
     ) => {
-      setQueuedIds(
-        new Set([
-          ...queuedIdsRef.current,
-          ...runnable.map(({ cardId }) => cardId),
-        ])
+      // Added in one go, so the queue ranks them together.
+      const results = await Promise.all(
+        runnable.map(({ cardId }) =>
+          enqueue(cardId, { isBatch: true, requestedCardId })
+        )
       );
-      const readInputKey = (cardId: string) =>
-        getGenerationInputKey(cardId, canvasCardsRef.current);
-      const confirmedKeys = new Map(
-        runnable.map(({ cardId }) => [cardId, readInputKey(cardId)])
-      );
-      // A node can wait for minutes, and the user goes on editing meanwhile.
-      const isAsConfirmed = (cardId: string) =>
-        readInputKey(cardId) === confirmedKeys.get(cardId);
-      // Settles every node by itself, so there is no rejection to handle.
-      const result = await runGroupGeneration({
-        runnable,
-        gate,
-        canStart: (cardId) =>
-          isAsConfirmed(cardId) &&
-          planCards([cardId], { requestedCardId }).runnable.length > 0,
-        run: async (cardId, { onSubmitted }) => {
-          let isWithdrawn = false;
-          const succeeded = await latestRef.current.runGenerateDraft(cardId, {
-            suppressSuccessToast: true,
-            suppressResultFocus: true,
-            onSubmitted,
-            canSubmit: () => {
-              isWithdrawn = !isAsConfirmed(cardId);
-              return !isWithdrawn;
-            },
-          });
-          if (isWithdrawn) return 'dropped';
-          return succeeded ? 'succeeded' : 'failed';
-        },
-        shouldStop: () => isUnmountedRef.current,
-        onDequeued: (cardId) => {
-          const ids = new Set(queuedIdsRef.current);
-          ids.delete(cardId);
-          setQueuedIds(ids);
-        },
-      });
       if (isUnmountedRef.current) return;
 
       const { t } = latestRef.current;
-      const isComplete =
-        result.failed.length === 0 && result.dropped.length === 0;
+      const counts = OUTCOMES.map((outcome) => ({
+        outcome,
+        count: results.filter((result) => result.outcome === outcome).length,
+      })).filter(({ count }) => count > 0);
+      const isComplete = results.every(
+        (result) => result.outcome === 'succeeded'
+      );
       const title = t(
         requestedCardId ? 'generateChainDone' : 'generateGroupDone'
       );
       (isComplete ? toast.success : toast.warning)(title, {
-        description: OUTCOMES.flatMap((outcome) => {
-          const count = result[outcome].length;
-          return count > 0
-            ? [t(`generateGroupDone_${outcome}`, { count })]
-            : [];
-        }).join(' · '),
+        description: counts
+          .map(({ outcome, count }) =>
+            t(`generateGroupDone_${outcome}`, { count })
+          )
+          .join(' · '),
       });
     },
-    [canvasCardsRef, gate, planCards, setQueuedIds]
+    [enqueue]
   );
 
   const onConfirm = useCallback(() => {
@@ -311,5 +385,11 @@ export function useGroupGeneration({
     onCancel,
   };
 
-  return { groupGeneration, onGenerateChain, dialogProps };
+  return {
+    groupGeneration,
+    onGenerateNode,
+    /** Takes a waiting node out of the queue; nothing was sent for it. */
+    removeQueued: queue.remove,
+    dialogProps,
+  };
 }

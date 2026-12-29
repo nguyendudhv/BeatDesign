@@ -82,6 +82,7 @@ const resumeWithResponse = async (
       isCanvasReady: false,
       createGenerationOutput: () => null,
       updateGenerationOutput: patchCard,
+      removeGenerationOutput: () => {},
       completeGenerationOutput: ({ outputCardId, url }) => {
         patchCard(outputCardId, { status: 'succeeded', error: null, url });
         patchCard('draft-1', { pinnedOutputId: outputCardId, url });
@@ -283,6 +284,7 @@ test('a second click while the draft is being saved submits nothing', async () =
       },
       createGenerationOutput: () => null,
       updateGenerationOutput: () => {},
+      removeGenerationOutput: () => {},
       completeGenerationOutput: () => null,
       setErrorMessage: () => {},
       setStatusMessage: () => {},
@@ -337,6 +339,7 @@ test('the caller hears when its job was accepted, before the job is followed', a
       videoModels: [],
       createGenerationOutput: () => 'output-1',
       updateGenerationOutput: () => {},
+      removeGenerationOutput: () => {},
       completeGenerationOutput: () => 'output-1',
       setErrorMessage: () => {},
       setStatusMessage: () => {},
@@ -420,6 +423,7 @@ const renderRuntime = ({
         return 'output-1';
       },
       updateGenerationOutput: patchCard,
+      removeGenerationOutput: () => {},
       completeGenerationOutput: ({ outputCardId, url }) => {
         patchCard(outputCardId, { status: 'succeeded', error: null, url });
         return outputCardId;
@@ -640,5 +644,49 @@ test('cancel while the request is in flight stops the job once its id arrives', 
     assert.equal(canvas.card('draft-1').status, 'idle');
   } finally {
     canvas.close();
+  }
+});
+
+test('a refusal that follows a cancel is reported as cancelled', async () => {
+  for (const isCancelled of [false, true]) {
+    let answer!: (response: Response) => void;
+    let sent!: () => void;
+    const requestSent = new Promise<void>((resolve) => {
+      sent = resolve;
+    });
+    const canvas = renderRuntime({
+      cards: createIdleCards(),
+      routes: {
+        '/api/effects/precheck': () =>
+          Response.json({ uploadIntentToken: 'intent-1' }),
+        '/api/effects/generate': () => {
+          sent();
+          return new Promise<Response>((resolve) => {
+            answer = resolve;
+          });
+        },
+      },
+    });
+    const refusals: Array<{ isCancelled: boolean }> = [];
+    try {
+      const run = canvas.runtime.runGenerateDraft('draft-1', {
+        onAtCapacity: (refusal) => refusals.push(refusal),
+      });
+      await requestSent;
+      if (isCancelled) await canvas.runtime.cancelGeneration('draft-1');
+      answer(
+        Response.json({
+          status: 'failed',
+          refusal: 'at_capacity',
+          error: 'Too many Genway jobs are already running.',
+        })
+      );
+
+      assert.equal(await run, false);
+      assert.deepEqual(refusals, [{ isCancelled }]);
+      assert.equal(canvas.card('draft-1').status, 'idle');
+    } finally {
+      canvas.close();
+    }
   }
 });

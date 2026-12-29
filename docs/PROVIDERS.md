@@ -37,7 +37,15 @@ UI precheck and submission accept the asset-first generation contract. Studio, C
 - A card that is still running but lost its job ID, for example because Canvas closed before it was saved, is linked again when Canvas loads. The server records every job with its Canvas node before calling Genway, so nothing is resubmitted. If no job is recorded, the card keeps spinning until the user cancels it.
 - Finished outputs are saved into project-local storage before they are treated as durable Assets. A download that fails is tried again on the next check. Pictures up to 50 MB and clips up to 100 MB can be saved; a larger result ends the generation as failed, with a message that gives the file's address so the user can download it before Genway deletes it.
 
-Genway owns account-level limits, balance and billing. BeatDesign does not add a cross-Project or per-Project generation limit; it submits each confirmed request and surfaces Genway's error when the account has no capacity or credits left.
+Genway owns account-level limits, balance and billing. The server adds no generation limit of its own: it submits each confirmed request and surfaces Genway's error when the account has no capacity or credits left.
+
+Canvas paces what it sends itself, because a group can hold far more nodes than the account can run at once. One queue per open Canvas covers **Generate all** and single nodes:
+
+- At most 20 image and video jobs run at a time (`MAX_PARALLEL_GENERATIONS` in `src/core/beatcanvas/generation-queue.ts`), counting every job the Canvas knows is running. The next node is sent as soon as one ends.
+- A node whose referenced nodes are waiting or running is queued and sent when their results arrive. The nodes that others wait for go first, then videos before pictures.
+- When Genway answers that its own limit is reached (`too_many_in_flight`, `too_many_jobs`), the node goes back in line and is tried again after a running job ends, or after 15, 30, then 60 seconds. This also covers jobs the Canvas cannot see: other Projects, Studio, MCP and the Editor, none of which wait in this queue. The refused attempt stays in the generation history as failed.
+- A queued node can be taken out before it is sent. It is also dropped if the user edits it, or if a node it uses ends without a result.
+- The queue lives in the browser tab. Leaving Canvas, reloading or closing the tab discards the nodes not yet sent, after a warning; jobs already sent continue and are recovered as usual.
 
 ## Models
 

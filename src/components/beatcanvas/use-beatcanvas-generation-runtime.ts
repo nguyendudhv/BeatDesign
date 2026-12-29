@@ -35,6 +35,7 @@ import {
   beginGenerationActivity,
   clearGenerationActivities,
   getGenerationActivity,
+  hasQueuedGenerations,
 } from './generation-activity-store';
 
 type GenerateDraftOptions = {
@@ -46,6 +47,11 @@ type GenerateDraftOptions = {
   onSubmitted?: () => void;
   /** Asked again right before the paid request; false sends nothing. */
   canSubmit?: () => boolean;
+  /**
+   * The provider had no free slot, so nothing was created: try again later,
+   * unless the user cancelled while the request was on its way.
+   */
+  onAtCapacity?: (refusal: { isCancelled: boolean }) => void;
 };
 
 const isRunningStatus = (status: CanvasCard['status']) =>
@@ -64,6 +70,7 @@ export function useBeatCanvasGenerationRuntime({
   createGenerationOutput,
   updateGenerationOutput,
   completeGenerationOutput,
+  removeGenerationOutput,
   setErrorMessage,
   setStatusMessage,
   updateDraftCard,
@@ -104,6 +111,8 @@ export function useBeatCanvasGenerationRuntime({
   ) => void;
   onGenerationComplete?: () => void;
   beforeGenerate?: () => Promise<void>;
+  /** Takes away an attempt for which the provider created nothing. */
+  removeGenerationOutput: (outputCardId: string) => void;
 }) {
   const statusLabels = useMemo(
     () => ({
@@ -206,6 +215,8 @@ export function useBeatCanvasGenerationRuntime({
         modelId,
         onStatus,
         shouldStop: () => isUnmountedRef.current,
+        // Queued nodes can only be sent once a running job has ended.
+        pollWhileHidden: hasQueuedGenerations,
         statusLabels,
         translate: studioT,
       }),
@@ -290,6 +301,18 @@ export function useBeatCanvasGenerationRuntime({
           !isUnmountedRef.current &&
           !cancelRequestedRef.current.has(draftId) &&
           (options?.canSubmit?.() ?? true),
+        onAtCapacity:
+          options?.onAtCapacity &&
+          ((outputCardId) => {
+            // After leaving Canvas nobody sends it again, so its card has to
+            // keep saying why it was not generated.
+            if (isUnmountedRef.current) return false;
+            removeGenerationOutput(outputCardId);
+            options.onAtCapacity?.({
+              isCancelled: cancelRequestedRef.current.has(draftId),
+            });
+            return true;
+          }),
       }).finally(activity.end);
       if (isUnmountedRef.current) await saveAfterLeaving();
       onGenerationComplete?.();
@@ -306,17 +329,11 @@ export function useBeatCanvasGenerationRuntime({
       createGenerationOutput,
       updateGenerationOutput,
       completeGenerationOutput,
+      removeGenerationOutput,
       statusLabels,
       studioT,
       updateDraftCard,
     ]
-  );
-
-  const handleGenerateDraft = useCallback(
-    (draftId: string) => {
-      void runGenerateDraft(draftId);
-    },
-    [runGenerateDraft]
   );
 
   /** Follows a submitted job to its end and puts the result on its card. */
@@ -651,7 +668,6 @@ export function useBeatCanvasGenerationRuntime({
 
   return {
     cancelGeneration,
-    handleGenerateDraft,
     metadataMap,
     resumeInFlightGenerations,
     runGenerateDraft,
