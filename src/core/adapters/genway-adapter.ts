@@ -10,6 +10,7 @@ import {
   resolveGenwayInputType,
 } from '@/core/effects/genway-input-upload';
 import { isTrustedMediaUrl } from '@/core/effects/provider-media-url';
+import { UNCONFIRMED_SUBMIT_MESSAGE } from '@/core/effects/unconfirmed-submit';
 import type { GenerationReferenceFile } from '@/core/generation-providers/contracts';
 import {
   type GenwayModelSpec,
@@ -467,9 +468,7 @@ const mayHaveCreatedJob = (error: unknown) =>
 
 /** Hides the last refusal on purpose: it says nothing about the earlier attempt. */
 const createUnconfirmedSubmitError = () =>
-  new Error(
-    'Genway did not confirm this generation. It may still have been created and charged: check your jobs at https://console.genway.io before generating again.'
-  );
+  new Error(UNCONFIRMED_SUBMIT_MESSAGE);
 
 export class GenwayAdapter extends BaseAdapter {
   private readonly sleep: (ms: number) => Promise<void>;

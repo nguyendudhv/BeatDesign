@@ -153,6 +153,7 @@ Codex / Claude Code / Other Agent
 - 图片/视频 Generation Node、Generation Output 与多个版本。
 - 模型、提示词、画幅、时长、质量和参考素材配置。
 - Canvas 节点连接、分组、复制、删除、撤销/重做。
+- 分组一键生成（跳过已成功或运行中的节点，提交前确认）。
 - 音频节点和 Timeline Node。
 - Asset、Canvas、Editor 之间的基础导航。
 

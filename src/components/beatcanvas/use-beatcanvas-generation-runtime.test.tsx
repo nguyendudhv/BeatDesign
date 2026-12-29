@@ -8,6 +8,8 @@ import type {
   CanvasCard,
   CanvasOutputCard,
 } from '@/core/beatcanvas/canvas-types';
+import { getWorkspaceModelsByType } from '@/core/effects/workspace-models';
+import { effectMetadataKeys } from '@/core/workspace-lib/app/workspace-query-keys';
 
 import {
   clearGenerationActivities,
@@ -302,4 +304,80 @@ test('a second click while the draft is being saved submits nothing', async () =
 
   assert.equal(saves, 1);
   assert.equal(getGenerationActivity('draft-1'), null);
+});
+
+test('the caller hears when its job was accepted, before the job is followed', async () => {
+  const [model] = getWorkspaceModelsByType('ai-image');
+  const canvasCardsRef = {
+    current: {
+      'draft-1': {
+        ...createCards()['draft-1'],
+        type: 'image',
+        prompt: 'A paper boat',
+        modelId: model.id,
+        status: 'idle',
+        workflowTemplateId: null,
+      },
+    } as Record<string, CanvasCard>,
+  };
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(effectMetadataKeys.byIds([model.id]), {
+    effects: { [model.id]: { id: model.id, name: model.name } },
+  });
+  let generate:
+    | ReturnType<typeof useBeatCanvasGenerationRuntime>['runGenerateDraft']
+    | undefined;
+
+  function Harness() {
+    ({ runGenerateDraft: generate } = useBeatCanvasGenerationRuntime({
+      projectId: 'project-1',
+      studioT: (key) => key,
+      canvasCardsRef,
+      imageModels: [model],
+      videoModels: [],
+      createGenerationOutput: () => 'output-1',
+      updateGenerationOutput: () => {},
+      completeGenerationOutput: () => 'output-1',
+      setErrorMessage: () => {},
+      setStatusMessage: () => {},
+      updateDraftCard: () => {},
+    }));
+    return null;
+  }
+  renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <Harness />
+    </QueryClientProvider>
+  );
+
+  const calls: string[] = [];
+  const responses: Record<string, () => Response> = {
+    '/api/effects/precheck': () =>
+      Response.json({ uploadIntentToken: 'intent-1' }),
+    '/api/effects/generate': () =>
+      Response.json({ status: 'processing', wmTaskId: 'generation-1' }),
+    '/api/effects/status': succeeded,
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const [path] = String(input).split('?');
+    calls.push(path);
+    return responses[path]?.() ?? assert.fail(`Unexpected request: ${path}`);
+  };
+  try {
+    const completed = await generate?.('draft-1', {
+      suppressSuccessToast: true,
+      onSubmitted: () => calls.push('submitted'),
+    });
+
+    assert.equal(completed, true);
+    assert.deepEqual(calls, [
+      '/api/effects/precheck',
+      '/api/effects/generate',
+      'submitted',
+      '/api/effects/status',
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

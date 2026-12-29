@@ -45,9 +45,11 @@ import {
   type CanvasOrganizationOperation,
 } from '@/core/organization/canvas-organization';
 import { toast } from 'sonner';
-import type {
-  CanvasCard,
-  CanvasOutputCard,
+import {
+  isCanvasAnalysisCard,
+  isCanvasGenerationCard,
+  type CanvasCard,
+  type CanvasOutputCard,
 } from '@/core/beatcanvas/canvas-types';
 import {
   resolveConcreteCanvasMediaCard,
@@ -86,6 +88,10 @@ interface BeatCanvasReactFlowEditorProps {
   organization?: CanvasOrganization;
   canvasCards?: Record<string, CanvasCard>;
   timelineUsage?: Array<{ assetId: string | null }>;
+  groupGeneration?: {
+    queuedCardIds: ReadonlySet<string>;
+    onGenerateGroup: (groupId: string) => void;
+  };
   getCanvasDocument?: () => ProjectSnapshotDocument;
   onOrganizationChange?: (
     organization: CanvasOrganization,
@@ -173,6 +179,18 @@ function OrganizationGroupNode(props: NodeProps<BeatCanvasFlowNode>) {
                 {t(`layout_${mode}`)}
               </button>
             ))}
+            {meta.onGenerate ? (
+              <button
+                type="button"
+                className="min-h-11 flex-1 rounded border border-[var(--beat-accent)]/60 px-1 text-xs text-[var(--beat-accent)] hover:bg-[var(--beat-accent)]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--beat-graph)] disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-transparent disabled:text-[var(--beat-text-2)]"
+                disabled={Boolean(meta.isGenerationQueued)}
+                onClick={() => (meta.onGenerate as () => void)()}
+              >
+                {meta.isGenerationQueued
+                  ? t('generateGroupQueued')
+                  : t('generateGroup')}
+              </button>
+            ) : null}
           </div>
         ) : (
           <>
@@ -296,6 +314,7 @@ function BeatCanvasReactFlowCanvas({
   organization,
   canvasCards,
   timelineUsage,
+  groupGeneration,
   getCanvasDocument,
   onOrganizationChange,
   onMount,
@@ -1203,6 +1222,10 @@ function BeatCanvasReactFlowCanvas({
         const result = group.resultCardId
           ? canvasCards[group.resultCardId]
           : undefined;
+        const canGenerate = group.memberCardIds.some((cardId) => {
+          const card = canvasCards[cardId];
+          return isCanvasGenerationCard(card) && !isCanvasAnalysisCard(card);
+        });
         return {
           id: node.id,
           type: WORKFLOW_GROUP_NODE_TYPE,
@@ -1266,6 +1289,13 @@ function BeatCanvasReactFlowCanvas({
                 }
               },
               onCheckpoint: onHistoryCheckpoint,
+              isGenerationQueued: group.memberCardIds.some((cardId) =>
+                groupGeneration?.queuedCardIds.has(cardId)
+              ),
+              onGenerate:
+                groupGeneration && canGenerate
+                  ? () => groupGeneration.onGenerateGroup(node.id)
+                  : undefined,
               onLayout: (mode: 'tidy' | 'row' | 'column' | 'fit') => {
                 onHistoryCheckpoint?.();
                 applyOrganizationChange([
@@ -1329,6 +1359,7 @@ function BeatCanvasReactFlowCanvas({
     canvasCards,
     edges,
     editor,
+    groupGeneration,
     nodes,
     onHistoryCheckpoint,
     organization,

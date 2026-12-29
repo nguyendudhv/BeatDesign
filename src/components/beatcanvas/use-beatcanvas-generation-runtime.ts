@@ -38,6 +38,10 @@ type GenerateDraftOptions = {
   suppressResultFocus?: boolean;
   batchIndex?: number;
   batchTotal?: number;
+  /** Called once when the provider has accepted the job, before polling it. */
+  onSubmitted?: () => void;
+  /** Asked again right before the paid request; false sends nothing. */
+  canSubmit?: () => boolean;
 };
 
 const isRunningStatus = (status: CanvasCard['status']) =>
@@ -158,16 +162,30 @@ export function useBeatCanvasGenerationRuntime({
     ]
   );
 
+  const saveCanvasRef = useRef(beforeGenerate);
+  saveCanvasRef.current = beforeGenerate;
+  /** Autosave ends with this Canvas, so a run that goes on saves its own cards. */
+  const saveAfterLeaving = useCallback(async () => {
+    try {
+      await saveCanvasRef.current?.();
+    } catch (error) {
+      console.error('save generation after leaving Canvas failed:', error);
+    }
+  }, []);
+
   // Polling has no time limit, so it must end with this Canvas. The next one
   // resumes running jobs from the saved cards.
   const isUnmountedRef = useRef(false);
+  const hasGeneratedRef = useRef(false);
   useEffect(() => {
     isUnmountedRef.current = false;
     return () => {
       isUnmountedRef.current = true;
       clearGenerationActivities();
+      // The next Canvas must see what is running, or it offers those nodes again.
+      if (hasGeneratedRef.current) void saveAfterLeaving();
     };
-  }, []);
+  }, [saveAfterLeaving]);
 
   const pollEffectUntilComplete = useCallback(
     ({
@@ -199,6 +217,7 @@ export function useBeatCanvasGenerationRuntime({
       // time must not submit, and pay for, the same draft again.
       if (getGenerationActivity(draftId)) return false;
       const activity = beginGenerationActivity(draftId);
+      hasGeneratedRef.current = true;
       const completed = await runDraftGeneration({
         beforeGenerate,
         draftId,
@@ -246,7 +265,11 @@ export function useBeatCanvasGenerationRuntime({
         },
         pollEffectUntilCompleteImpl: pollEffectUntilComplete,
         onProgress: activity.setProgress,
+        onSubmitted: options?.onSubmitted,
+        canSubmit: () =>
+          !isUnmountedRef.current && (options?.canSubmit?.() ?? true),
       }).finally(activity.end);
+      if (isUnmountedRef.current) await saveAfterLeaving();
       onGenerationComplete?.();
       return completed;
     },
@@ -257,6 +280,7 @@ export function useBeatCanvasGenerationRuntime({
       onGenerationComplete,
       pollEffectUntilComplete,
       projectId,
+      saveAfterLeaving,
       createGenerationOutput,
       updateGenerationOutput,
       completeGenerationOutput,
@@ -390,6 +414,8 @@ export function useBeatCanvasGenerationRuntime({
    * again, and failed ones are checked for a result this Canvas has missed.
    */
   const resumeInFlightGenerations = useCallback(() => {
+    // A late save can restore a merged document here; another Canvas follows it.
+    if (isUnmountedRef.current) return;
     for (const card of Object.values(canvasCardsRef.current)) {
       if (
         !isCanvasOutputCard(card) ||

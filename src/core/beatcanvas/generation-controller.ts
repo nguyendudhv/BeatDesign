@@ -9,6 +9,7 @@ import { getWorkspaceEffectReferenceInputDefaults } from '@/core/effects/effect-
 import { readGenerationProgress } from '@/core/effects/generation-progress';
 import { localizeModelError } from '@/core/effects/localize-model-error';
 import { resolveOutputMedia } from '@/core/effects/output-media';
+import { UNCONFIRMED_SUBMIT_MESSAGE } from '@/core/effects/unconfirmed-submit';
 import { waitForGenerationResult } from '@/core/effects/wait-for-generation';
 import { buildDraftModelParameters } from '@/core/effects/model-parameters';
 import {
@@ -391,6 +392,14 @@ export class GenerationStillRunningError extends Error {
   }
 }
 
+/** Raised when `canSubmit` refuses a generation that has not been sent yet. */
+class GenerationNotSentError extends Error {
+  constructor() {
+    super('The generation was not sent.');
+    this.name = 'GenerationNotSentError';
+  }
+}
+
 export const pollGenerationUntilComplete = async ({
   statusLabels,
   translate,
@@ -469,6 +478,13 @@ type RunDraftGenerationParams = {
   }) => Promise<unknown>;
   /** Receives what the provider reports; the cards themselves never store it. */
   onProgress?: (progress: number | null) => void;
+  /** Called once when the provider has accepted the job, before polling it. */
+  onSubmitted?: () => void;
+  /**
+   * Asked again right before the paid request. False sends nothing and leaves
+   * the card ready to generate.
+   */
+  canSubmit?: () => boolean;
 };
 
 export const runDraftGeneration = async ({
@@ -492,6 +508,8 @@ export const runDraftGeneration = async ({
   generateEffectImpl = defaultGenerateEffect,
   pollEffectUntilCompleteImpl,
   onProgress,
+  onSubmitted,
+  canSubmit = () => true,
 }: RunDraftGenerationParams) => {
   let currentCard = getCurrentCard(draftId);
   if (
@@ -512,6 +530,7 @@ export const runDraftGeneration = async ({
     )
       return false;
     const initialRequest = await buildEffectInput(currentCard);
+    if (!canSubmit()) throw new GenerationNotSentError();
     const { modelId, model } = initialRequest;
     const input = initialRequest.input;
     const outputName = `${model.name} result`;
@@ -607,6 +626,8 @@ export const runDraftGeneration = async ({
       );
     }
 
+    // Nothing may wait between this check and the request.
+    if (!canSubmit()) throw new GenerationNotSentError();
     updateDraftCard(draftId, {
       status: 'processing',
     });
@@ -621,7 +642,12 @@ export const runDraftGeneration = async ({
       projectId,
       generationIntentToken,
       generation,
-    });
+    }).catch(() => null);
+    // A reload or a lost connection ends the request here, not on the server:
+    // it may have created the job. Every answer it completes has a status.
+    if (!response || (response.ok && !response.data.status)) {
+      throw new GenerationFailure('request', UNCONFIRMED_SUBMIT_MESSAGE);
+    }
     if (!response.ok) {
       throw new GenerationFailure(
         'request',
@@ -660,6 +686,7 @@ export const runDraftGeneration = async ({
         sourceGenerationId: wmTaskId,
       });
     }
+    onSubmitted?.();
 
     if (
       wmTaskId &&
@@ -740,6 +767,18 @@ export const runDraftGeneration = async ({
     return true;
   } catch (error) {
     if (error instanceof GenerationStillRunningError) return false;
+    if (error instanceof GenerationNotSentError) {
+      if (outputCardId) {
+        const message = translate('messages.generationNotSent');
+        updateGenerationOutput(outputCardId, {
+          status: 'failed',
+          error: message,
+        });
+        updateDraftCard(draftId, { status: 'idle', error: null });
+        setStatusMessage(message);
+      }
+      return false;
+    }
     const message = formatGenerationFailure({
       error,
       fallbackStage: 'request',

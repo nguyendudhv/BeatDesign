@@ -65,6 +65,8 @@ import { useBeatCanvasGraph } from './use-beatcanvas-graph';
 import { useBeatCanvasDraftActions } from './use-beatcanvas-draft-actions';
 import { useGenerationModules } from '@/components/app/use-generation-modules';
 import { useBeatCanvasGenerationRuntime } from './use-beatcanvas-generation-runtime';
+import { useGroupGeneration } from './use-group-generation';
+import { GroupGenerationDialog } from './group-generation-dialog';
 import {
   type UploadIntent,
   useBeatCanvasUploadActions,
@@ -871,6 +873,13 @@ export function BeatCanvasShell({
       studioT,
     ]
   );
+  const { groupGeneration, dialogProps: groupGenerationDialogProps } =
+    useGroupGeneration({
+      canvasCardsRef,
+      organization: canvasOrganization,
+      blockersByCard: generationBlockersByCard,
+      runGenerateDraft,
+    });
   const frontLayerValue = useMemo<BeatCanvasFrontLayerValue>(
     () => ({
       cards: canvasCards,
@@ -1825,6 +1834,7 @@ export function BeatCanvasShell({
               timelineUsage={canvasTimelineUsage.data?.clips}
               canvasCards={canvasCards}
               organization={canvasOrganization}
+              groupGeneration={groupGeneration}
               onOrganizationChange={handleCanvasOrganizationChange}
               getCanvasDocument={buildProjectSnapshotDocument}
               onMount={handleEditorMount}
@@ -1836,6 +1846,7 @@ export function BeatCanvasShell({
             />
           </Suspense>
         </BeatCanvasFrontLayerProvider>
+        <GroupGenerationDialog {...groupGenerationDialogProps} />
 
         {isWorkspaceReady && <CanvasOrganizationPanel
           projectId={projectId}

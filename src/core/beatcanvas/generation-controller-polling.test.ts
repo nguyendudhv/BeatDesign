@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { UNCONFIRMED_SUBMIT_MESSAGE } from '@/core/effects/unconfirmed-submit';
+
 import type { CanvasDraftCard, CanvasOutputCard } from './canvas-types';
 import {
   pollGenerationUntilComplete,
@@ -82,10 +84,13 @@ const generateAndPoll = async ({
   getStatus,
   shouldStop,
   refusal,
+  answer,
 }: {
   getStatus: (attempt: number) => unknown;
   /** The error the precheck answers with, before anything is sent. */
   refusal?: string;
+  /** What the submit answers with or throws; an accepted job by default. */
+  answer?: unknown;
   shouldStop?: (attempt: number) => boolean;
 }) => {
   let draft = {
@@ -99,6 +104,8 @@ const generateAndPoll = async ({
   let attempts = 0;
   const errors: string[] = [];
   const progress: Array<number | null> = [];
+  /** The saved task id and the number of status checks at each call. */
+  const submits: unknown[] = [];
 
   const completed = await runDraftGeneration({
     draftId: draft.id,
@@ -136,16 +143,22 @@ const generateAndPoll = async ({
             status: 200,
             data: { uploadIntentToken: 'intent-1' },
           }) as never,
-    generateEffectImpl: (async () => ({
-      ok: true,
-      status: 200,
-      data: {
-        status: 'processing',
-        wmTaskId: 'generation-1',
-        output: { progress: 0 },
-      },
-    })) as never,
+    generateEffectImpl: (async () => {
+      if (answer instanceof Error) throw answer;
+      return (
+        answer ?? {
+          ok: true,
+          status: 200,
+          data: {
+            status: 'processing',
+            wmTaskId: 'generation-1',
+            output: { progress: 0 },
+          },
+        }
+      );
+    }) as never,
     onProgress: (value) => progress.push(value),
+    onSubmitted: () => submits.push([output.sourceGenerationId, attempts]),
     pollEffectUntilCompleteImpl: (params) =>
       pollGenerationUntilComplete({
         ...params,
@@ -159,7 +172,7 @@ const generateAndPoll = async ({
         }) as never,
       }),
   });
-  return { completed, draft, output, errors, progress };
+  return { completed, draft, output, errors, progress, submits };
 };
 
 test('a Canvas render longer than ten minutes still lands on its card', async () => {
@@ -239,4 +252,91 @@ test('Canvas passes on the reported progress and keeps it out of the cards', asy
   assert.deepEqual(progress, [0, 43, 100]);
   assert.equal('progress' in draft, false);
   assert.equal('progress' in output, false);
+});
+
+test('an accepted submit is announced once, with its task id and before polling', async () => {
+  const { completed, submits } = await generateAndPoll({
+    getStatus: (attempt) => ({
+      ok: true,
+      status: 200,
+      data:
+        attempt <= 3
+          ? { status: 'processing' }
+          : { status: 'succeeded', output: { resultUrl: '/saved.mp4' } },
+    }),
+  });
+
+  assert.equal(completed, true);
+  assert.deepEqual(submits, [['generation-1', 0]]);
+});
+
+test('a job that finishes with its submit is announced as well', async () => {
+  const { completed, submits } = await generateAndPoll({
+    answer: {
+      ok: true,
+      status: 200,
+      data: {
+        status: 'succeeded',
+        wmTaskId: 'generation-1',
+        output: { resultUrl: '/saved.mp4' },
+      },
+    },
+    getStatus: () => assert.fail('There is nothing to poll.'),
+  });
+
+  assert.equal(completed, true);
+  assert.deepEqual(submits, [['generation-1', 0]]);
+});
+
+test('a submit that is not accepted is never announced', async () => {
+  for (const params of [
+    { refusal: 'Invalid request.' },
+    { answer: { ok: false, status: 502, data: { error: 'Genway is down.' } } },
+    { answer: { ok: true, status: 200, data: { status: 'failed' } } },
+  ]) {
+    const { completed, output, submits } = await generateAndPoll({
+      ...params,
+      getStatus: () => assert.fail('Nothing was submitted.'),
+    });
+
+    assert.equal(completed, false);
+    assert.equal(output.status, 'failed');
+    assert.deepEqual(submits, []);
+  }
+});
+
+test('a submit without a readable answer is reported as possibly charged', async () => {
+  for (const answer of [
+    new TypeError('Failed to fetch'),
+    // The connection broke while the answer was being read.
+    { ok: true, status: 200, data: {} },
+  ]) {
+    const { completed, draft, output, submits } = await generateAndPoll({
+      answer,
+      getStatus: () => assert.fail('There is no task id to ask about.'),
+    });
+
+    assert.equal(completed, false);
+    assert.equal(output.status, 'failed');
+    assert.ok(output.error?.includes(UNCONFIRMED_SUBMIT_MESSAGE), output.error ?? '');
+    assert.equal(draft.status, 'idle');
+    assert.deepEqual(submits, []);
+  }
+});
+
+test('an error the server returns for a submit stays an ordinary failure', async () => {
+  for (const [answer, message] of [
+    [{ ok: false, status: 409, data: { error: 'Already submitted.' } }, /Already submitted\./],
+    [{ ok: false, status: 502, data: {} }, /generationRequestFailed/],
+    [{ ok: true, status: 200, data: { status: 'failed', error: 'Refused.' } }, /Refused\./],
+  ] as const) {
+    const { output } = await generateAndPoll({
+      answer,
+      getStatus: () => assert.fail('Nothing was submitted.'),
+    });
+
+    assert.equal(output.status, 'failed');
+    assert.match(output.error ?? '', message);
+    assert.equal(output.error?.includes(UNCONFIRMED_SUBMIT_MESSAGE), false);
+  }
 });
