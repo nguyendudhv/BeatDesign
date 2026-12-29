@@ -875,13 +875,22 @@ export function BeatCanvasShell({
       studioT,
     ]
   );
-  const { groupGeneration, dialogProps: groupGenerationDialogProps } =
-    useGroupGeneration({
-      canvasCardsRef,
-      organization: canvasOrganization,
-      blockersByCard: generationBlockersByCard,
-      runGenerateDraft,
-    });
+  const {
+    groupGeneration,
+    onGenerateChain,
+    dialogProps: groupGenerationDialogProps,
+  } = useGroupGeneration({
+    canvasCardsRef,
+    organization: canvasOrganization,
+    blockersByCard: generationBlockersByCard,
+    runGenerateDraft,
+  });
+  const handleGenerateNode = useCallback(
+    (draftId: string) => {
+      if (!onGenerateChain(draftId)) handleGenerateDraft(draftId);
+    },
+    [handleGenerateDraft, onGenerateChain]
+  );
   const frontLayerValue = useMemo<BeatCanvasFrontLayerValue>(
     () => ({
       cards: canvasCards,
@@ -934,7 +943,7 @@ export function BeatCanvasShell({
       onDetachCanvasReference: handleDetachCanvasReference,
       onReorderCanvasReferences: handleReorderCanvasReferences,
       onPinGenerationOutput: handlePinGenerationOutput,
-      onGenerateDraft: handleGenerateDraft,
+      onGenerateDraft: handleGenerateNode,
     }),
     [
       activeComposerCardId,
@@ -958,7 +967,7 @@ export function BeatCanvasShell({
       handleDraftSoundChange,
       handleDraftTaskTypeChange,
       handleDraftVariantChange,
-      handleGenerateDraft,
+      handleGenerateNode,
       handleCreatePromptDraft,
       handleAttachCanvasReference,
       handleCreateGenerationFromConnector,
@@ -1859,7 +1868,7 @@ export function BeatCanvasShell({
         <GroupGenerationDialog {...groupGenerationDialogProps} />
         <GenerationJobDialog
           onCancelJob={(nodeId) => void cancelGeneration(nodeId)}
-          onRunAgain={handleGenerateDraft}
+          onRunAgain={handleGenerateNode}
         />
 
         {isWorkspaceReady && <CanvasOrganizationPanel

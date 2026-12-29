@@ -147,6 +147,13 @@ const mountGroup = async (
     queuedIds: () => [...hook.groupGeneration.queuedCardIds],
     clickGroup: () =>
       act(async () => hook.groupGeneration.onGenerateGroup('group-1')),
+    clickNode: async (cardId: string) => {
+      let isTaken = false;
+      await act(async () => {
+        isTaken = hook.onGenerateChain(cardId);
+      });
+      return isTaken;
+    },
     confirm: () => act(async () => hook.dialogProps.onConfirm()),
     cancel: () => act(async () => hook.dialogProps.onCancel()),
     /** The provider takes the job. */
@@ -397,4 +404,56 @@ test('a queued node that is edited after the confirmation is not submitted', asy
     assert.equal(lastToast().description, '1 generated · 1 not submitted', name);
     await group.unmount();
   }
+});
+
+const chain = () => [
+  createCard('one', { type: 'video' }),
+  createCard('two', { type: 'video', referenceCardIds: ['one'] }),
+  createCard('three', { type: 'video', referenceCardIds: ['two'] }),
+];
+
+test('generating a node first runs, in order, the nodes it waits for', async () => {
+  const group = await mountGroup(chain());
+
+  assert.equal(await group.clickNode('three'), true);
+  assert.equal(group.dialog().open, true);
+  assert.deepEqual(group.dialog().steps, ['one', 'two', 'three']);
+  assert.deepEqual(group.submittedIds(), []);
+
+  await group.confirm();
+  assert.deepEqual(group.submittedIds(), ['one']);
+  await group.accept(0);
+  await waitForNextTurn();
+  // Accepted is not enough: the next node needs the result.
+  assert.deepEqual(group.submittedIds(), ['one']);
+  await group.finish(0, true);
+  await waitForNextTurn();
+  assert.deepEqual(group.submittedIds(), ['one', 'two']);
+  await group.accept(1);
+  await group.finish(1, true);
+  await waitForNextTurn();
+  assert.deepEqual(group.submittedIds(), ['one', 'two', 'three']);
+  await group.accept(2);
+  await group.finish(2, true);
+  await group.unmount();
+});
+
+test('a node that waits for nothing is generated as before', async () => {
+  const group = await mountGroup(chain());
+
+  assert.equal(await group.clickNode('one'), false);
+  assert.equal(group.dialog().open, false);
+  await group.unmount();
+});
+
+test('a chain that cannot reach the node says why and submits nothing', async () => {
+  const group = await mountGroup(chain(), { two: ['This model is off.'] });
+
+  assert.equal(await group.clickNode('three'), true);
+  assert.equal(group.dialog().open, false);
+  // The node that stands in the way is named.
+  assert.match(String(lastToast().title), /two/);
+  assert.match(String(lastToast().description), /not ready/);
+  assert.deepEqual(group.submittedIds(), []);
+  await group.unmount();
 });

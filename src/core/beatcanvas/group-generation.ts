@@ -121,6 +121,28 @@ const listUnfinishedReferenceIds = (
   });
 
 /**
+ * The node and every image or video node it still waits for, prerequisites
+ * first. A node with more than itself here cannot be generated alone.
+ */
+export function listGenerationChain(
+  cardId: string,
+  cards: CanvasCards
+): string[] {
+  const visited = new Set<string>();
+  const chain: string[] = [];
+  const visit = (id: string) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const card = cards[id];
+    if (!isMediaGenerationCard(card)) return;
+    listUnfinishedReferenceIds(card, cards).forEach(visit);
+    chain.push(id);
+  };
+  visit(cardId);
+  return chain;
+}
+
+/**
  * Decides which image and video nodes of a group can be submitted, in which
  * order, and why the others are left out.
  */
@@ -130,9 +152,12 @@ export function planGroupGeneration({
   isRunning,
   isQueued,
   isBlocked,
+  requestedCardId,
 }: {
   cards: CanvasCards;
   memberCardIds: readonly string[];
+  /** Asked for by name: an earlier or unconfirmed result does not skip it. */
+  requestedCardId?: string;
   isRunning?: (cardId: string) => boolean;
   isQueued?: (cardId: string) => boolean;
   isBlocked?: (cardId: string) => boolean;
@@ -155,14 +180,16 @@ export function planGroupGeneration({
     ) {
       return 'running';
     }
-    if (
-      card.url ||
-      card.resultText ||
-      attempts.some(({ status }) => status === 'succeeded')
-    ) {
-      return 'succeeded';
+    if (card.id !== requestedCardId) {
+      if (
+        card.url ||
+        card.resultText ||
+        attempts.some(({ status }) => status === 'succeeded')
+      ) {
+        return 'succeeded';
+      }
+      if (hasUnconfirmedSubmit(outputs)) return 'unconfirmed';
     }
-    if (hasUnconfirmedSubmit(outputs)) return 'unconfirmed';
     if (isQueued?.(card.id)) return 'queued';
     if (isBlocked?.(card.id) || !hasUsablePrompt(card, cards)) return 'blocked';
     return null;

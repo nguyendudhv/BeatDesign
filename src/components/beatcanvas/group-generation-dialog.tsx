@@ -18,7 +18,10 @@ type GroupGenerationCounts = {
 
 export type GroupGenerationDialogProps = GroupGenerationCounts & {
   open: boolean;
+  /** The group, or for a chain the node that was asked for. */
   groupName: string;
+  /** Node names in running order, only for a chain. */
+  steps?: string[];
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -52,6 +55,7 @@ export function GroupGenerationSummary({
 export function GroupGenerationDialog({
   open,
   groupName,
+  steps,
   onConfirm,
   onCancel,
   ...counts
@@ -73,13 +77,27 @@ export function GroupGenerationDialog({
       >
         <DialogHeader>
           <DialogTitle className="break-words text-base font-semibold leading-6">
-            {t('generateGroupTitle', { name: groupName })}
+            {t(steps ? 'generateChainTitle' : 'generateGroupTitle', {
+              name: groupName,
+            })}
           </DialogTitle>
           <DialogDescription className="text-[13px] leading-6 text-[var(--beat-text-2)]">
             {t('generateGroupCost')}
           </DialogDescription>
         </DialogHeader>
         <GroupGenerationSummary {...counts} />
+        {steps ? (
+          <div className="text-[13px] leading-6 text-[var(--beat-text-2)]">
+            <p>{t('generateChainOrder')}</p>
+            <ol className="list-decimal pl-5">
+              {steps.map((name, index) => (
+                <li key={`${index}:${name}`} className="break-words">
+                  {name}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
         <DialogFooter className="mx-0 mb-0 mt-1 flex-row justify-end gap-2 rounded-none border-0 bg-transparent p-0">
           <Button
             type="button"

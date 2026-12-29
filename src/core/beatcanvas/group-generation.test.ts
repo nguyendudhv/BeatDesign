@@ -8,6 +8,7 @@ import {
   createSubmitGate,
   getGenerationInputKey,
   type GroupNodeOutcome,
+  listGenerationChain,
   planGroupGeneration,
   runGroupGeneration,
 } from './group-generation';
@@ -623,4 +624,46 @@ test('an aspect ratio taken from the referenced clip is not a decision', () => {
     keyWith({ shot: { ...motion, aspectRatio: '9:16' } }),
     keyWith({ shot: { ...motion, aspectRatio: '16:9' } })
   );
+});
+
+const byId = (...cards: CanvasCard[]) =>
+  Object.fromEntries(cards.map((card) => [card.id, card]));
+
+test('a chain lists what a node still waits for, prerequisites first', () => {
+  const cards = byId(
+    makeCard('sheet', { url: '/sheet.png' }),
+    makeCard('one', { type: 'video', referenceCardIds: ['sheet'] }),
+    makeCard('two', { type: 'video', referenceCardIds: ['sheet', 'one'] }),
+    makeCard('three', { type: 'video', referenceCardIds: ['two', 'sheet'] })
+  );
+
+  assert.deepEqual(listGenerationChain('three', cards), ['one', 'two', 'three']);
+  assert.deepEqual(listGenerationChain('one', cards), ['one']);
+});
+
+test('a chain ends at a loop and ignores references that are not media', () => {
+  const cards = byId(
+    makeCard('report', { type: 'text' }),
+    makeCard('a', { referenceCardIds: ['b', 'report'] }),
+    makeCard('b', { referenceCardIds: ['a'] })
+  );
+
+  assert.deepEqual(listGenerationChain('a', cards), ['b', 'a']);
+});
+
+test('the node the user asked for runs again although it has a result', () => {
+  const cards = [
+    makeCard('one', { type: 'video' }),
+    makeCard('two', {
+      type: 'video',
+      url: '/two.mp4',
+      referenceCardIds: ['one'],
+    }),
+  ];
+
+  assert.deepEqual(plan(cards).runnable, [node('one')]);
+  assert.deepEqual(plan(cards, { requestedCardId: 'two' }).runnable, [
+    node('one'),
+    node('two', 'one'),
+  ]);
 });

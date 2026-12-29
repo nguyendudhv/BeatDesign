@@ -2,6 +2,7 @@ import type { CanvasCard } from '@/core/beatcanvas/canvas-types';
 import {
   createSubmitGate,
   getGenerationInputKey,
+  listGenerationChain,
   planGroupGeneration,
   runGroupGeneration,
   type GroupGenerationPlan,
@@ -80,8 +81,10 @@ export function useGroupGeneration({
   }, []);
 
   const pendingRef = useRef<{
-    groupId: string;
+    replan: () => GroupGenerationPlan;
     cardIds: ReadonlySet<string>;
+    /** Set for a chain: the node the user asked to generate. */
+    requestedCardId?: string;
   } | null>(null);
   const [confirmation, setConfirmation] = useState({
     open: false,
@@ -89,6 +92,8 @@ export function useGroupGeneration({
     submitCount: 0,
     skippedCount: 0,
     skipReasons: [] as string[],
+    /** Node names in running order, for a chain. */
+    steps: undefined as string[] | undefined,
   });
 
   const isUnmountedRef = useRef(false);
@@ -102,11 +107,18 @@ export function useGroupGeneration({
   const planCards = useCallback(
     (
       memberCardIds: readonly string[],
-      isQueued?: (cardId: string) => boolean
+      {
+        isQueued,
+        requestedCardId,
+      }: {
+        isQueued?: (cardId: string) => boolean;
+        requestedCardId?: string;
+      } = {}
     ) =>
       planGroupGeneration({
         cards: canvasCardsRef.current,
         memberCardIds,
+        requestedCardId,
         isRunning: (cardId) => Boolean(getGenerationActivity(cardId)),
         isQueued,
         isBlocked: (cardId) =>
@@ -119,7 +131,7 @@ export function useGroupGeneration({
     (groupId: string) =>
       planCards(
         latestRef.current.organization?.groups[groupId]?.memberCardIds ?? [],
-        (cardId) => queuedIdsRef.current.has(cardId)
+        { isQueued: (cardId) => queuedIdsRef.current.has(cardId) }
       ),
     [planCards]
   );
@@ -140,7 +152,7 @@ export function useGroupGeneration({
       }
       const { organization, t } = latestRef.current;
       pendingRef.current = {
-        groupId,
+        replan: () => planGroup(groupId),
         cardIds: new Set(plan.runnable.map(({ cardId }) => cardId)),
       };
       setConfirmation({
@@ -149,9 +161,55 @@ export function useGroupGeneration({
         submitCount: plan.runnable.length,
         skippedCount: plan.skipped.length,
         skipReasons: describeSkipped(t, plan.skipped),
+        steps: undefined,
       });
     },
     [notifyNothingToGenerate, planGroup]
+  );
+
+  /**
+   * For a node that waits for other nodes: asks to run them in order. Returns
+   * false for any other node, which is then generated on its own.
+   */
+  const onGenerateChain = useCallback(
+    (cardId: string) => {
+      const cardIds = listGenerationChain(cardId, canvasCardsRef.current);
+      if (cardIds.length < 2) return false;
+      const replan = () =>
+        planCards(cardIds, {
+          isQueued: (id) => queuedIdsRef.current.has(id),
+          requestedCardId: cardId,
+        });
+      const plan = replan();
+      const { t } = latestRef.current;
+      const nameOf = (id: string) => canvasCardsRef.current[id]?.name || id;
+      if (!plan.runnable.some((node) => node.cardId === cardId)) {
+        // Name the node in the way, not the ones only held up by it.
+        const cause =
+          plan.skipped.find((node) => node.reason !== 'missing_reference') ??
+          plan.skipped[0];
+        toast.warning(
+          t('generateChainBlocked', { name: nameOf(cause?.cardId ?? cardId) }),
+          { description: cause && describeSkipped(t, [cause]).join() }
+        );
+        return true;
+      }
+      pendingRef.current = {
+        replan,
+        cardIds: new Set(plan.runnable.map((node) => node.cardId)),
+        requestedCardId: cardId,
+      };
+      setConfirmation({
+        open: true,
+        groupName: nameOf(cardId),
+        submitCount: plan.runnable.length,
+        skippedCount: 0,
+        skipReasons: [],
+        steps: plan.runnable.map((node) => nameOf(node.cardId)),
+      });
+      return true;
+    },
+    [canvasCardsRef, planCards]
   );
 
   const onCancel = useCallback(() => {
@@ -161,7 +219,10 @@ export function useGroupGeneration({
   }, []);
 
   const submitNodes = useCallback(
-    async (runnable: GroupGenerationPlan['runnable']) => {
+    async (
+      runnable: GroupGenerationPlan['runnable'],
+      requestedCardId?: string
+    ) => {
       setQueuedIds(
         new Set([
           ...queuedIdsRef.current,
@@ -181,7 +242,8 @@ export function useGroupGeneration({
         runnable,
         gate,
         canStart: (cardId) =>
-          isAsConfirmed(cardId) && planCards([cardId]).runnable.length > 0,
+          isAsConfirmed(cardId) &&
+          planCards([cardId], { requestedCardId }).runnable.length > 0,
         run: async (cardId, { onSubmitted }) => {
           let isWithdrawn = false;
           const succeeded = await latestRef.current.runGenerateDraft(cardId, {
@@ -208,7 +270,10 @@ export function useGroupGeneration({
       const { t } = latestRef.current;
       const isComplete =
         result.failed.length === 0 && result.dropped.length === 0;
-      (isComplete ? toast.success : toast.warning)(t('generateGroupDone'), {
+      const title = t(
+        requestedCardId ? 'generateChainDone' : 'generateGroupDone'
+      );
+      (isComplete ? toast.success : toast.warning)(title, {
         description: OUTCOMES.flatMap((outcome) => {
           const count = result[outcome].length;
           return count > 0
@@ -225,7 +290,7 @@ export function useGroupGeneration({
     if (!pending) return;
     onCancel();
     // The Canvas can change while the dialog is open, for example through MCP.
-    const plan = planGroup(pending.groupId);
+    const plan = pending.replan();
     const runnable = plan.runnable.filter(({ cardId }) =>
       pending.cardIds.has(cardId)
     );
@@ -233,8 +298,8 @@ export function useGroupGeneration({
       notifyNothingToGenerate(plan);
       return;
     }
-    void submitNodes(runnable);
-  }, [notifyNothingToGenerate, onCancel, planGroup, submitNodes]);
+    void submitNodes(runnable, pending.requestedCardId);
+  }, [notifyNothingToGenerate, onCancel, submitNodes]);
 
   const groupGeneration = useMemo(
     () => ({ queuedCardIds, onGenerateGroup }),
@@ -246,5 +311,5 @@ export function useGroupGeneration({
     onCancel,
   };
 
-  return { groupGeneration, dialogProps };
+  return { groupGeneration, onGenerateChain, dialogProps };
 }
