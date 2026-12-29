@@ -48,6 +48,8 @@ BeatDesign 是一个独立、开源、本地优先的 AI 图片与视频创作�
 
 当前源码（尚未正式发版）新增持久画布分组与排列、素材文件夹、固定版本 Elements 和本机工作流模板，MCP 共 38 个工具；v0.2.5 npm 包仍为 30 个。[功能说明](./docs/PROJECT_ORGANIZATION.md)。
 
+当前源码还改为通过 [Genway](./docs/PROVIDERS.md) 生成，不再使用 BeatAPI，也不再提供视频分析；v0.2.5 安装包仍使用 BeatAPI。
+
 ## 两种核心创作模式，一个 Project
 
 ### 无限 Canvas
@@ -65,7 +67,7 @@ Studio 提供更专注的单次生成入口。Assets 让导入和生成的文件
 - **默认保存在本地。** 项目、媒体、Canvas 状态、时间线和生成历史都留在本地工作空间。
 - **Canvas 与 Editor 连在一起。** 生成结果会成为可复用的项目 Asset，不会困在某个单独工具里。
 - **可以使用自己的 Agent。** Codex、Claude Code、Cursor 和其他 MCP Host 可以读取并修改浏览器里正在使用的同一个 Project。
-- **自行配置生成服务。** BeatAPI 是内置 Provider。本地导入、排列、剪辑、预览和导出不需要 API Key。
+- **自行配置生成服务。** Genway 是内置 Provider。本地导入、排列、剪辑、预览和导出不需要 API Key。
 - **适合继续扩展。** Provider Adapter、项目存储和 Command Kernel 都有明确的扩展边界。
 
 ## 从想法到完整视频
@@ -98,7 +100,7 @@ pnpm dev
 
 通过语言菜单选择中文、英文或日文。当前源码会在此浏览器保存选择 400 天，每次访问续期，再打开旧的语言链接也沿用该选择。请使用相同的本机地址；更换浏览器、使用隐私窗口或清除站点数据后需重新选择。
 
-只有在生成、分析媒体或使用 AI 重做时，才需要添加自己的 [BeatAPI API Key](https://beatapi.io/dashboard/apikeys)。选择本地文件不会自动上传到 Provider。
+只有在生成媒体或使用 AI 重做时，才需要添加自己的 [Genway API Key](https://console.genway.io/api)。选择本地文件不会自动上传到 Provider。
 
 ### 选择启动方式
 
@@ -141,7 +143,7 @@ pnpm dev
 
 ## 当前已经支持
 
-- 图片与视频生成，以及 Standard 和 Deep 视频分析。
+- 使用自己的 Genway API Key 生成图片与视频。该接入尚未经过付费真实调用验证。
 - Canvas 上的图片、视频、音频、生成、Timeline 和文本节点。
 - Studio、Canvas、Editor 与 MCP 共用的 Project Assets。
 - 支持图片、视频、音频、可移动图片叠层和带样式 SRT 字幕轨的非破坏式时间线编辑。

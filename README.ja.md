@@ -48,6 +48,8 @@ BeatDesignは、AI画像・動画制作のための独立したオープンソ�
 
 現在のソース（未リリース）は永続 Canvas グループ、素材フォルダー、固定バージョンの Elements、ローカルワークフローテンプレートと 38 の MCP ツールを含みます。v0.2.5 npm パッケージは 30 ツールです。[詳細](./docs/PROJECT_ORGANIZATION.md)。
 
+現在のソースでは、生成にBeatAPIではなく[Genway](./docs/PROVIDERS.md)を使用し、動画分析は提供しません。v0.2.5パッケージは引き続きBeatAPIを使用します。
+
 ## 2つの制作モード、1つのProject
 
 ### 無限Canvas
@@ -65,7 +67,7 @@ Studioは集中した生成画面を提供します。Assetsでは、読み込�
 - **デフォルトでローカル保存。** Project、メディア、Canvasの状態、Timeline、生成履歴はローカルワークスペースに保存されます。
 - **CanvasとEditorがつながる。** 生成結果は再利用可能なProject Assetとなり、1つのツール内に閉じ込められません。
 - **好きなAgentを使える。** Codex、Claude Code、CursorなどのMCP Hostが、ブラウザーに表示されている同じProjectを読み取り、更新できます。
-- **生成サービスは自分で設定。** BeatAPIが組み込みProviderです。ローカルでの読み込み、配置、編集、プレビュー、書き出しにAPI Keyは不要です。
+- **生成サービスは自分で設定。** Genwayが組み込みProviderです。ローカルでの読み込み、配置、編集、プレビュー、書き出しにAPI Keyは不要です。
 - **Forkしやすい設計。** Provider Adapter、Projectストレージ、Command Kernelには明確な拡張ポイントがあります。
 
 ## アイデアから完成動画まで
@@ -98,7 +100,7 @@ pnpm dev
 
 言語メニューで英語・中国語・日本語を選択できます。現在のソース版では選択をこのブラウザーに400日間保存し、アクセスごとに更新します。以前の言語付きリンクを開いても保存した選択が優先されます。同じローカルホスト名を使用してください。別のブラウザー、プライベートウィンドウ、サイトデータ削除後は再選択が必要です。
 
-画像・動画の生成や分析、AI再生成を使う場合にのみ、自分の[BeatAPI API Key](https://beatapi.io/dashboard/apikeys)を追加します。ローカルファイルを選択しただけではProviderへアップロードされません。
+画像・動画の生成やAI再生成を使う場合にのみ、自分の[Genway API Key](https://console.genway.io/api)を追加します。ローカルファイルを選択しただけではProviderへアップロードされません。
 
 ### 起動方法を選ぶ
 
@@ -141,7 +143,7 @@ MCP Hostへ接続した後は、次のように依頼できます。
 
 ## 現在利用できる機能
 
-- 画像・動画生成とStandard、Deep動画分析。
+- 自分のGenway API Keyを使った画像・動画生成。この連携は、課金を伴う実際の呼び出しではまだ検証していません。
 - Canvas上の画像、動画、音声、生成、Timeline、テキストノード。
 - Studio、Canvas、Editor、MCPで共有されるProject Assets。
 - 画像、動画、音声、移動可能な画像オーバーレイ、スタイル付きSRT字幕トラックに対応した非破壊Timeline編集。

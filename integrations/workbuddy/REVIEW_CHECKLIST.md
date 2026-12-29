@@ -37,9 +37,9 @@ Connector has been submitted, approved, or published.
 ## Product and safety boundaries
 
 - [ ] Local import, organization, Canvas work, timeline editing, preview, and
-      browser MP4 export work without a BeatAPI key.
-- [ ] Remote generation and analysis stop for explicit user confirmation and
-      use the user's configured provider credentials.
+      browser MP4 export work without a provider API key.
+- [ ] Remote generation stops for explicit user confirmation and
+      uses the user's configured provider credentials.
 - [ ] The Connector stays on loopback and does not expose the local workspace
       over the network.
 - [ ] The Skill does not claim that a database revision proves a visible result.

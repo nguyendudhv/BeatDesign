@@ -48,6 +48,8 @@ Already available: tail-frame continuation, Canvas-to-Editor handoff, image over
 
 Current source (unreleased) adds persistent Canvas groups and arrangement, Asset folders, exact-version Elements and reusable local workflow templates, with 38 MCP tools. These changes are not in the v0.2.5 npm package. [Organization guide](./docs/PROJECT_ORGANIZATION.md).
 
+Current source also generates through [Genway](./docs/PROVIDERS.md) instead of BeatAPI and no longer offers video analysis. The v0.2.5 packages still use BeatAPI.
+
 ## Two creative modes, one Project
 
 ### Infinite Canvas
@@ -65,7 +67,7 @@ Studio provides a focused generation surface. Assets keeps every imported and ge
 - **Local by default.** Projects, media, Canvas state, timelines, and generation history stay in your local workspace.
 - **Canvas and Editor stay connected.** A generated result becomes a reusable project Asset instead of disappearing inside one tool.
 - **Bring your own Agent.** Codex, Claude Code, Cursor, and other MCP hosts can inspect and update the same Project you see in the browser.
-- **Bring your own generation access.** BeatAPI is the built-in provider. Local importing, arranging, editing, previewing, and exporting do not require an API key.
+- **Bring your own generation access.** Genway is the built-in provider. Local importing, arranging, editing, previewing, and exporting do not require an API key.
 - **Fork-friendly foundations.** Provider adapters, project storage, and the command layer are explicit extension points.
 
 ## From idea to finished video
@@ -98,7 +100,7 @@ Open [http://127.0.0.1:3020](http://127.0.0.1:3020).
 
 Use the language menu to choose English, Chinese, or Japanese. Current source remembers the choice in this browser for 400 days, renewed on each visit, including when reopening an old localized link. Use the same local hostname; another browser, private session, or cleared site data needs a new choice.
 
-Add your own [BeatAPI API key](https://beatapi.io/dashboard/apikeys) only when you want to generate or analyze media, or use AI redo. Selecting a local file does not upload it to a provider.
+Add your own [Genway API key](https://console.genway.io/api) only when you want to generate media or use AI redo. Selecting a local file does not upload it to a provider.
 
 ### Choose how to run BeatDesign
 
@@ -141,7 +143,7 @@ After connecting your MCP host, you can ask:
 
 ## What works today
 
-- Image and video generation plus Standard and Deep video analysis.
+- Image and video generation with your own Genway API key. This integration has not been verified with a paid live call yet.
 - Image, video, audio, generation, timeline, and text nodes on the Canvas.
 - Project Assets shared across Studio, Canvas, Editor, and MCP.
 - Non-destructive timeline editing with image, video, audio, movable image overlays, and styled SRT caption tracks.

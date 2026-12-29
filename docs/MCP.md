@@ -4,6 +4,9 @@ BeatDesign exposes local stdio and Streamable HTTP MCP servers. They use the sam
 Asset, Command Kernel, provider, and SQLite services as the browser UI; it is
 not a second backend.
 
+For step-by-step Agent instructions (in Vietnamese), see
+[MCP-AGENT-GUIDE.vi.md](MCP-AGENT-GUIDE.vi.md).
+
 ## Start
 
 ```bash
@@ -165,15 +168,21 @@ returned. The tool creates the local continuation setup only; its returned
 
 Generation tools accept a logical `modelId`, generic `parameters`, and Asset
 references. Call `bdesign_generation_models` or
-`bdesign_generation_model_get` before choosing parameters. Before calling
+`bdesign_generation_model_get` before choosing parameters. Models turned off
+in Connections are left out of the list, reported as unavailable by
+`model_get`, and refused at submit. Before calling
 `bdesign_generation_submit`, create and review a Canvas `generation` card, then
-pass its ID as `sourceCardId`. The tool rejects missing, busy, or mismatched
-nodes. It persists a visible pending `output` card before contacting the
+pass its ID as `sourceCardId`. Settings such as `aspectRatio`, `outputQuality`,
+`duration`, `quality`, `mode`, and `variant` can be left out of the card and then
+follow the chosen model. A setting you give is never replaced; precheck refuses
+it if the model does not support it. The tool rejects missing, busy, or
+mismatched nodes, and a request that fails precheck leaves Canvas unchanged.
+After precheck it persists a visible pending `output` card before contacting the
 provider, then writes the provider task ID and status back to that card. A
 Canvas write failure therefore cannot leave a new paid request without a place
 to appear. Successful outputs are still project Assets and remain reusable in
 Canvas and Editor. BeatDesign does not duplicate API-key validity, balance,
-billing, or rate-limit policy. BeatAPI (or a fork's selected provider) remains
+billing, or rate-limit policy. Genway (or a fork's selected provider) remains
 authoritative, and its response or error details are returned to the MCP caller.
 
 `bdesign_canvas_apply` and `bdesign_editor_edit` advertise every supported
@@ -206,11 +215,14 @@ For a newly connected Canvas node, append a `place_card` operation after its
 listed in `sourceCardIds`, or to the right of the card's `referenceCardIds` when
 that field is omitted. This is an explicit initial-layout action, not a live
 auto-layout system: later drag positions and large manually arranged graphs stay
-saved until a caller explicitly places the card again. BeatDesign does not infer
-first or last frames from attachment order. Image references remain generic,
-while explicit workflows such as tail-frame continuation may insert canonical
-prompt directives like `Use @Image1 as the first frame.`. The BeatAPI adapter
-translates only those explicit `@ImageN` directives into provider frame fields.
+saved until a caller explicitly places the card again. Canvas does not
+store first or last frame roles. Image references remain generic, while explicit
+workflows such as tail-frame continuation may insert canonical prompt directives
+like `Use @Image1 as the first frame.`. For models that accept both frames and
+references, images stay generic without such a directive; with one, the directives
+must cover every attached image or precheck refuses the request. Models that
+accept only frames follow a directive, and otherwise take the images in order:
+first frame, then last frame. See [How references are sent](PROVIDERS.md#how-references-are-sent).
 
 ## Current boundaries
 

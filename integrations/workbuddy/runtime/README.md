@@ -11,8 +11,8 @@ WorkBuddy.
 
 Projects, imported media, timelines, and provider credentials stay on the
 user's machine. Local import, Canvas work, timeline editing, preview, and
-browser MP4 export do not require an API key. A confirmed remote generation or
-analysis uses the provider credentials configured by the user in BeatDesign.
+browser MP4 export do not require an API key. A confirmed remote generation
+uses the provider credentials configured by the user in BeatDesign.
 
 The package does not expose the local workspace on a public network interface.
 Some Node-side media operations require `ffmpeg` or `ffprobe`; when unavailable,

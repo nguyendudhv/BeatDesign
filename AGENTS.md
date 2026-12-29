@@ -1,23 +1,24 @@
 # BeatDesign agent guide
 
-BeatDesign is the independent, open-source Create workspace in the broader BeatAPI ecosystem. It is not the BeatAPI website frontend, the sibling `../BeatAPI SaaS Template`, or a copy of the SaaS product. BeatAPI is the built-in/default remote generation provider; the local workspace must remain useful without a BeatAPI account or API key.
+BeatDesign is the independent, open-source Create workspace in the broader BeatAPI ecosystem. It is not the BeatAPI website frontend, the sibling `../BeatAPI SaaS Template`, or a copy of the SaaS product. Genway (`https://api.genway.io`) is the built-in/default remote generation provider; the local workspace must remain useful without a Genway account or API key.
 
 ## Source of truth
 
 - Read `docs/PRODUCT_PLAN_AND_STATUS.md` before changing product scope or describing a capability as complete.
 - Read `docs/ARCHITECTURE.md` before changing framework, database, provider, storage, deployment, MCP, or workspace boundaries.
 - Read `docs/PROVIDERS.md` before changing models, provider bindings, uploads, polling, or upstream request mapping.
+- Read `docs/MCP-AGENT-GUIDE.vi.md` (Vietnamese) before operating a Project through the MCP server.
 - Read `docs/DESIGN.md` before making visual or UI decisions. Follow its typography, color, spacing, component, and interaction language unless the user explicitly approves a change.
 - Read `docs/RELEASE_SCOPE.md` before describing the repository as release-ready, published, deployed, or verified.
 - Roadmaps and marketing material are context, not implementation proof. Current code, tests, and the completed sections of `docs/PRODUCT_PLAN_AND_STATUS.md` define shipped behavior.
 
 ## Product boundary
 
-Preserve Home, Projects, Studio, Canvas, Editor, Assets, generation history, provider/storage configuration, and the BeatAPI image/video/analysis model catalog.
+Preserve Home, Projects, Studio, Canvas, Editor, Assets, generation history, provider/storage configuration, and the Genway image/video model catalog.
 
 Studio, Canvas, Editor, Assets, generation history, and MCP are views or control surfaces over the same local Project, asset, generation, and history services. Do not create separate projects or backends when switching surfaces.
 
-Local import, project organization, Canvas work, timeline editing, preview, and MP4 export must work without an API key. Only a confirmed remote generation, analysis, or AI-redo action may require the user's provider credentials and upload the required inputs.
+Local import, project organization, Canvas work, timeline editing, preview, and MP4 export must work without an API key. Only a confirmed remote generation or AI-redo action may require the user's provider credentials and upload the required inputs.
 
 Do not add authentication, accounts, payments, subscriptions, credits, API-key issuing, invitations, RBAC, admin, tickets, CMS, email providers, cloud-database dependencies, hosted-workspace assumptions, or unrelated generation adapters. BeatData, BeatGTM, BeatLeads, general Agent platforms, social publishing, CRM, and other future BeatAPI product lines are outside this repository.
 
@@ -44,13 +45,13 @@ Do not embed a proprietary general chatbot. BeatDesign must be complete without 
 
 ## Provider and storage boundary
 
-- BeatAPI is the built-in/default provider for remote image, video, audio, and analysis tasks. BeatDesign does not reproduce BeatAPI account, balance, billing, refund, routing, rate-limit, or API-key-issuing logic; it returns provider results and errors.
-- UI and MCP use logical model IDs and capability schemas, not BeatAPI effect IDs or raw upstream fields.
+- Genway is the built-in/default provider for remote image and video tasks. It has no video analysis, so the workspace must not offer it. BeatDesign does not reproduce Genway account, balance, billing, refund, routing, rate-limit, or API-key-issuing logic; it returns provider results and errors.
+- UI and MCP use logical model IDs and capability schemas, not raw upstream fields. A Genway model key is accepted only as an alias of a logical ID.
 - The canonical user-facing model catalog lives in `src/core/effects/effect-registry.ts`.
-- Provider bindings live in `src/core/generation-providers/`; BeatAPI request mapping lives in `src/core/adapters/beatapi-adapter.ts`.
+- Provider bindings live in `src/core/generation-providers/`; Genway request mapping lives in `src/core/adapters/genway-adapter.ts`, and the model facts it shares with the catalog live in `src/core/generation-providers/genway-models.ts`.
 - Forks may add a provider through the source-level provider/adapter extension points without changing Canvas, Editor, Assets, MCP requests, or the asset-first contract. Do not add a second database-backed model registry.
 - Provider keys stay server-side. Provider and optional R2/S3-compatible storage credentials stay encrypted in local SQLite.
-- File selection stays local. Upload is allowed only after generation precheck and only for inputs required by that confirmed request. BeatAPI Files is the default upload path; users may configure their own public R2/S3-compatible bucket.
+- File selection stays local. Upload is allowed only after generation precheck and only for inputs required by that confirmed request. Genway uploads are the default path; users may configure their own public R2/S3-compatible bucket.
 - Never commit API keys, provider credentials, shared storage credentials, generated user media, or local SQLite data.
 
 ## Stack and repository conventions
@@ -86,4 +87,4 @@ pnpm build
 
 Run focused browser and MCP checks when changing Canvas, Editor, project persistence, provider submission, or Agent-visible behavior. A release check additionally requires clean installation/schema setup, MCP handshake, and local route smoke testing as defined in `docs/RELEASE_SCOPE.md`.
 
-Keep these states separate when reporting completion: source change, automated checks, browser validation, MCP-to-UI validation, credentialed or paid BeatAPI end-to-end validation, commit, push/merge, GitHub Release, hosted demo, and deployment. Never infer a later state from an earlier one.
+Keep these states separate when reporting completion: source change, automated checks, browser validation, MCP-to-UI validation, credentialed or paid Genway end-to-end validation, commit, push/merge, GitHub Release, hosted demo, and deployment. Never infer a later state from an earlier one.

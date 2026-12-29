@@ -1,51 +1,92 @@
 # Provider configuration
 
-BeatAPI is the built-in and default generation/analysis provider. The official BeatAPI adapter keeps its upstream URL fixed to `https://api.beatapi.io`; users only provide their own BeatAPI API key.
+Genway is the built-in and default provider for image and video generation. The adapter keeps its upstream URL fixed to `https://api.genway.io`; users only provide their own Genway API key.
 
-BeatAPI owns account-level generation concurrency. BeatDesign does not impose a separate cross-Project or per-Project generation limit; it submits each confirmed request and surfaces the provider's admission error when the connected account has no remaining capacity.
+**Not verified live.** This integration is written from the Genway API reference. No paid Genway call has been recorded for any model, reference upload or AI redo. A catalog entry is a supported local integration, not proof of a successful generation.
 
-Configure it in the Provider dialog in the workspace header. The key is encrypted in the local `config` table with a per-install key stored under `data/`.
+## Connection
 
-The adapter uses:
+Get a key at [console.genway.io/api](https://console.genway.io/api) and save it in the Connections dialog in the workspace header. Saving tests the key with `GET /v1/me`, which spends nothing. The key is encrypted in the local `config` table with a per-install key stored under `data/`, and it never reaches browser code after it is saved.
 
-- `POST /v1/images/tasks`
-- `POST /v1/videos/tasks`
-- `POST /v1/video-analysis/tasks`
-- `GET /v1/tasks/:id`
-- `POST /v1/files` for supported reference files
+A Genway account has one key. Regenerating it on the Genway console replaces the old one at once, so the new key must be saved here too. A BeatAPI key saved by an earlier version stays in the local database but is not used.
 
-User-facing model capabilities are defined in `src/core/effects/effect-registry.ts`. Provider bindings live in `src/core/generation-providers/`; MCP and UI use the logical model id and capability schema, not BeatAPI `effectId` or raw upstream fields.
+## Endpoints
 
-UI precheck and submission accept the asset-first generation contract. Studio,
-Canvas, Editor redo, and MCP share the server-side preflight and submission
-service. Preflight validates project ownership, readable references, model
-parameters, and provider configuration without uploading files. Only the
-subsequent confirmed submission prepares remote delivery URLs. Browser status
-requests read local task state; provider synchronization runs server-side.
+| Purpose | Request |
+| --- | --- |
+| Test the key | `GET /v1/me` |
+| Create a generation | `POST /v1/jobs` with an `Idempotency-Key` header |
+| Read a generation | `GET /v1/jobs/{id}` |
+| Upload a picture | `POST /v1/uploads` |
+| Upload a clip or sound | `POST /v1/uploads/video/init`, then `PUT /v1/uploads/video/{id}/parts/{n}`, then `POST /v1/uploads/video/{id}/complete`; a failed session is dropped with `DELETE /v1/uploads/video/{id}` |
 
-The source catalog was reconciled against `GET /v1/media/models` on 2026-10-30. It offers the current image and video models through a shared API key, except HappyHorse and Kling Motion Control, which are retired in BeatDesign. Retired model identities remain readable for existing project history and polling, but cannot be selected or submitted for new generation. Existing cards must be switched explicitly to another model. A catalog entry is a supported local integration, not proof of a successful paid generation.
+BeatDesign does not show a price quote or balance, and it does not cancel or delete Genway jobs.
 
-The current source exposes these logical models:
+## Generation lifecycle
 
-- Image: Nano Banana, Nano Banana 2, Nano Banana 2.1, Nano Banana 2 Lite, Nano Banana Pro, GPT Image 2, GPT Image 2.5 Flare, GPT Image 2.5 Sunburst, Seedream 5 Pro, Seedream 5 Lite, Grok Imagine Image 2.0 and Qwen Image 2.1.
-- Video: MiniMax H3, H3 Fast, H3 Normal, H3 Max and H3 Max Turbo; Seedance 2, 2 Fast, 2 Mini and 2.5; Veo 3.1; Kling 3 and Kling 4; Grok Imagine Video 1.5; Wan 3.0 and Wan 3.0 Prime. Kling 3 is sent to BeatAPI as `kling-v3` while its existing logical ID remains `kling-3` for project compatibility.
+UI precheck and submission accept the asset-first generation contract. Studio, Canvas, Editor redo and MCP share the server-side preflight and submission service. Preflight validates project ownership, readable references, model parameters and provider configuration without uploading files. Only the confirmed submission that follows uploads references and creates the job.
 
-This is a dated source snapshot, not a live-synchronized catalog. Model availability can change; check the live endpoint before a future update. The current changes are not part of the published v0.2.5 package.
+- Genway charges a job when it is submitted. It refunds a failed job and keeps the charge of a cancelled one.
+- The `Idempotency-Key` is the local generation ID. BeatDesign repeats an uncertain submission with the same key and body, so Genway answers with the first job instead of charging again. If Genway never confirms it, or refuses a repeat after an attempt that got no clear answer, the error says that the job may exist and asks the user to check the Genway console before generating again.
+- Polling runs server-side, and browser status requests read local task state. A network error, throttling, a server error or a rejected key leaves the job in progress. Only Genway's own answer about the job ends it, and Canvas and AI redo wait without a time limit. The Studio composer stops waiting after about five minutes and says the job is still running, while the feed keeps refreshing.
+- Canvas cards and the Studio feed show the percentage Genway reports, never an estimate. A model that reports nothing stays at 0% until its result arrives.
+- After a server restart, the first request to the workspace starts polling again for every unfinished job that Genway had already confirmed, in all Projects. Opening Studio or calling `bdesign_generation_history` does the same, which also picks up jobs left by an MCP process that has exited.
+- A failed generation stays visible with its error: on its Canvas card, next to any earlier result, and in the Studio feed. When Canvas loads, it checks each failed card's job once. If the job is still running or has a saved result after all, the card picks it up again. Nothing is resubmitted.
+- Finished outputs are saved into project-local storage before they are treated as durable Assets. A download that fails is tried again on the next check. Pictures up to 50 MB and clips up to 100 MB can be saved; a larger result ends the generation as failed, with a message that gives the file's address so the user can download it before Genway deletes it.
 
-The Composer exposes a supported subset of each model's upstream controls. MiniMax H3 Max / Max Turbo use dedicated first/last-frame slots; most other models use explicit prompt directives for frames and generic references otherwise. Kling 4 currently accepts generic references, translates BeatDesign reference mentions to BeatAPI syntax, and does not expose upstream elements or multi-frame controls. Account access, funds, and model availability remain subject to BeatAPI.
+Genway owns account-level limits, balance and billing. BeatDesign does not add a cross-Project or per-Project generation limit; it submits each confirmed request and surfaces Genway's error when the account has no capacity or credits left.
 
-Video Analysis is exposed as a stable BeatAPI workflow with Standard and Deep depth controls. The Workspace uploads one MP4/MOV input, submits the analysis task, polls `GET /v1/tasks/:id`, and stores the returned report text and usage in the local project history. Provider-specific Gemini routing remains private to BeatAPI.
+## Models
 
-An API with a different request or polling contract needs its own adapter. Forks can register one in `src/config/generation-providers.ts`, bind only the logical models they support, and change `ACTIVE_GENERATION_PROVIDER_ID` in the same file. BeatAPI remains the upstream default; an unknown configured id fails explicitly so it cannot accidentally submit a task to another provider. This repository does not ship placeholder KIE, Vidu, Evolink, Gemini, Fal, Replicate, or payment-provider integrations.
+The catalog has 24 models. BeatDesign model IDs are stable and stay separate from the model keys sent to Genway; a Genway key is accepted as an alias.
 
-A custom provider definition owns adapter construction, readiness checks, parameter validation, model bindings, upstream model names, and upload paths. Keep the binding metadata browser-safe and wrap server implementations in TanStack `createServerOnlyFn`, as the BeatAPI provider does, so model discovery cannot import the database or credentials into the browser. Provider credentials must stay server-side. Switching providers does not change Canvas nodes, Editor clips, Asset IDs, or MCP requests; each submitted task also records its provider/model identity so polling does not silently follow a later default-provider change.
+- **Image (11):** Muse Image; Nano Banana Pro, 2 and 2 Lite; Grok Imagine Image 2.0; Seedream 4.5, 5.0 Lite, 5.0 Pro and 5.5; GPT Image 2.6 Sunburst and 2.6 Flare.
+- **Video (13):** Muse Video; Veo 3.1 Lite; Grok Imagine Video 1.5; Kling 4.0, 3.0 and 2.6; Kling 3.0 and 2.6 Motion Control; Seedance 2.5, 2.5 Flash, 2.0, 2.0 Fast and 2.0 Mini.
+
+`src/core/generation-providers/genway-models.ts` holds the facts the catalog and the adapter share: Genway key, accepted options, reference counts and prompt limits. `src/core/effects/effect-registry.ts` defines the user-facing names and option values. Both follow the API reference, not a live sync with `GET /v1/models`, so check that endpoint before updating the catalog.
+
+Models from the earlier BeatAPI catalog that Genway does not serve cannot be used for new generations. Existing cards and history that name them stay readable, and a card must be switched to another model explicitly. A BeatAPI generation that was still running during the upgrade is shown as failed with a reason, because BeatDesign no longer contacts BeatAPI. Its stored history row is not changed.
+
+Studio does not list the two motion control models, because it has no way to attach a video. Canvas and MCP offer them. A Sound on/off option appears only for models where Genway accepts both values.
+
+Genway has no video analysis, so Studio, Canvas and MCP do not offer it. Analysis cards and reports created earlier still open.
+
+### Turning models off
+
+The Models tab in Connections switches image generation, video generation and each model. Everything is on by default, and a model added to the catalog later starts on. A kind whose models are all off counts as off.
+
+Canvas and Studio pickers, the default model of new cards and the MCP model list skip what is off; `bdesign_generation_model_get` reports it as `available: false`. Precheck and MCP submit refuse it, so the switch also holds for existing cards and Editor AI redo (which needs Muse Video). Jobs already submitted keep running. The setting lives in the local `config` table under `GENERATION_MODULES`, is read on every check because MCP runs as its own process, and is served by `/api/config/modules`.
+
+### How references are sent
+
+| Model type | Mapping |
+| --- | --- |
+| Frames only (Veo 3.1 Lite, Kling 4.0, 3.0 and 2.6) | Without a frame directive, images in order become the first frame, then the last frame. A directive such as `@Image2 as the first frame` decides which image is which; with two images, one directive also settles the other frame. |
+| Frames and references (Muse Video, Grok Imagine Video 1.5, Seedance) | Without a frame directive, every image is a generic reference. With one, the directives must cover every attached image, or precheck refuses the request; the two sets are never mixed in one job. Muse Video takes a first frame only. |
+| Motion control | The image is the first frame and the video is the motion source. |
+| Images | Every image is a generic reference. |
+
+Only the wording `@ImageN as the first frame` or `@ImageN as the last frame` counts as a frame directive; the word "the" is optional. Precheck also refuses a last frame without a first frame, a directive for an image that is not attached, and two images named for the same frame.
+
+Apart from motion control, Muse Video is the only model that accepts video references, and it is the only one that accepts audio.
+
+Editor AI redo runs on Muse Video. It extracts the selected range, sends it as a video reference, and needs a selection of 4 to 30 seconds. Unless the user's prompt already names `@Video1`, `Edit @Video1.` is added in front of it.
 
 ## Storage
 
-Storage is independently configurable from generation:
+Storage is configured separately from the API key:
 
-- `beatapi` uses the official `https://api.beatapi.io` endpoint with the user's BeatAPI API key. File selection stays local; after generation precheck, supported references go to `POST /v1/files` immediately before task submission.
-- Precheck creates a one-time SQLite generation intent that binds project, model, upload count, uploaded URLs, and final task submission. Selecting a file alone never uploads it, and uploaded inputs are not indexed as project assets until BeatAPI accepts the task.
-- Users may select `s3` to send generation references to their own public R2/S3-compatible bucket under the same intent rules. Credentials are encrypted in local SQLite rather than read from environment files.
+- `genway` (default) uploads each reference to Genway, and the job names it by upload ID.
+- `s3` sends references to your own public R2/S3-compatible bucket. BeatDesign then reads each file from its public URL and uploads it to Genway, so Genway receives a copy in both modes. The bucket needs a public HTTPS base URL on the default port, normally an R2 custom domain or public bucket domain; the settings form refuses anything else. Its credentials are encrypted in local SQLite, not read from environment files.
 
-Remote generation providers require public HTTPS media URLs. A custom bucket therefore needs a public base URL, normally an R2 custom domain or public bucket domain.
+References can be JPEG, PNG and WebP pictures and MP3 and WAV sounds up to 50 MB, and MP4 and MOV clips up to 100 MB. Kling models and Veo 3.1 Lite take only JPEG and PNG pictures. Precheck refuses anything else before any upload. A model can have further limits, such as pixel size or a lower file size, which Genway checks when the job is submitted. Uploads cost no credits, so BeatDesign retries one after a network error, throttling or a Genway server error.
+
+Selecting a file never uploads it. Precheck creates a one-time SQLite generation intent that binds the project, model, upload count, uploaded references and final submission. References are uploaded only after that, immediately before the job is created, and they are not indexed as project Assets until Genway accepts the job.
+
+## Adding another provider
+
+An API with a different request or polling contract needs its own adapter. Register it in `src/config/generation-providers.ts`, bind only the logical models it supports, and change `ACTIVE_GENERATION_PROVIDER_ID` in the same file. An unknown configured ID fails explicitly, so a task cannot reach another provider by accident.
+
+A provider definition owns adapter construction, readiness checks, parameter and reference file validation, model bindings, upstream model names and upload paths. Keep the binding metadata browser-safe and wrap server implementations in TanStack `createServerOnlyFn`, so model discovery cannot import the database or credentials into the browser.
+
+Switching providers does not change Canvas nodes, Editor clips, Asset IDs or MCP requests. Each submitted task records its provider and model, so polling does not silently follow a later default-provider change.

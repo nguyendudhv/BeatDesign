@@ -4,6 +4,11 @@ All notable changes to BeatDesign are documented in this file.
 
 ## [Unreleased]
 
+- Choose which generation models the workspace offers. Connections has a new Models tab with a switch for image generation, one for video generation and one per model. What is off is hidden from Canvas, Studio and MCP model lists and refused at precheck and MCP submit; existing cards keep their model and say that it is off.
+- Generate images and videos through Genway (`https://api.genway.io`) instead of BeatAPI. The Connections dialog now stores a Genway API key, references go to Genway uploads by default or through your own R2/S3-compatible bucket, and the catalog offers the 24 Genway image and video models. A saved BeatAPI key is not reused: connect a Genway key before generating. No paid live Genway call has been verified yet.
+- Remove video analysis from the workspace, because Genway does not offer it.
+- Show the progress Genway reports on Canvas cards and in the Studio feed, and keep failed generations visible with their error. Polling of unfinished jobs resumes after a server restart, and Canvas and Editor AI redo no longer give up on a long render.
+
 - Close dedicated SQLite command connections explicitly after commit/rollback, keeping unrelated reads isolated. Startup and packaged migrations use owned connections, avoiding Windows file locks retained by detached driver transactions.
 
 - Remove the unused shadcn generator CLI and its obsolete dependency tree; full dependency audit reports zero advisories. CI now checks development dependencies as well as production dependencies. Existing UI components and their configuration are unchanged.

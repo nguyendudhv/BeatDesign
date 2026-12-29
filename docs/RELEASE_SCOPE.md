@@ -2,11 +2,17 @@
 
 This repository contains BeatDesign only. The separate BeatAPI SaaS Template is not part of this codebase.
 
-Included: homepage, projects, Studio, Canvas, provider and upload-storage configuration, supported model and video-analysis registry, generation/analysis lifecycle, uploads, assets, local history, i18n, SQLite persistence, tests, and localhost runtime examples.
+Included: homepage, projects, Studio, Canvas, provider and upload-storage configuration, supported image and video model registry, generation lifecycle, uploads, assets, local history, i18n, SQLite persistence, tests, and localhost runtime examples.
 
 Excluded: authentication, login, accounts, payments, subscriptions, credits, API-key issuing, invitations, RBAC, admin, support tickets, CMS, email delivery, and unrelated AI-provider adapters.
 
-Release verification requires a clean install, schema creation, production build (which generates Paraglide and route types), typecheck, test, i18n check, MCP stdio handshake, and local route smoke test. Browser/MCP checks run against that production build; run `pnpm build` before `pnpm test:e2e`. A real paid BeatAPI generation is a separate credentialed end-to-end check.
+Release verification requires a clean install, schema creation, production build (which generates Paraglide and route types), typecheck, test, i18n check, MCP stdio handshake, and local route smoke test. Browser/MCP checks run against that production build; run `pnpm build` before `pnpm test:e2e`. A real paid Genway generation is a separate credentialed end-to-end check.
+
+## Current source — Genway provider (unreleased, 2026-12-29)
+
+- Image and video generation run through `https://api.genway.io` instead of BeatAPI, with a new model catalog. Video analysis is no longer offered because Genway has none. See [Provider configuration](PROVIDERS.md).
+- The published v0.2.5 packages still generate through BeatAPI. No new version, GitHub Release, npm publication or WorkBuddy submission is claimed here.
+- [ ] Verify a credentialed, paid Genway generation. No live Genway call has been recorded for image, video, reference upload or AI redo.
 
 ## Current source — project organization (unreleased, 2026-10-22)
 

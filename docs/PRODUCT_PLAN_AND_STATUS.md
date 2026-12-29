@@ -25,6 +25,11 @@
 
 ### 后续源码改进（未正式发版）
 
+远程生成改由 Genway（`https://api.genway.io`）提供，不再调用 BeatAPI（2026-12-29）。
+连接设置保存用户自己的 Genway API Key，参考素材默认通过 Genway 上传，也可经由自有公网 R2/S3 存储桶。
+模型目录改为 Genway 的 11 个图片模型和 13 个视频模型；Genway 不提供视频分析，因此工作台不再提供该功能。
+目前没有任何付费 Genway 真实调用的验证记录；已发布的 v0.2.5 安装包仍使用 BeatAPI。详见 [PROVIDERS.md](PROVIDERS.md)。
+
 语言选择使用当前浏览器的持久 Cookie 保存（400 天，每次访问续期）。已保存的语言优先于浏览器语言和旧 `/zh`、`/ja` 链接；没有偏好时，显式语言链接优先，无前缀入口按浏览器语言识别。再次点选当前语言也会保存，中文首页工作空间标题使用“创作台／画布”。清除站点数据、更换浏览器或在 `localhost` 与 `127.0.0.1` 间切换，需要重新选择；不声称操作系统级跨浏览器同步。
 
 多语言 UI 补齐日文整理／模板模块的 136 条英文文案，统一中日文工作空间和媒体术语，并本地化关闭按钮、通知、画布辅助阅读标签、日期与本地校验提示。修复日文创建弹窗溢出、剪辑器页签挤压和窄屏画布整理面板遮挡。三语检查新增空值、英文照搬、硬编码及静态文案键引用校验；浏览器回归覆盖英文／中文／日文的桌面和窄屏本地流程。模型与品牌名称、用户内容和远程 Provider 原始错误保留原文；未据此宣称付费生成端到端已验证。
@@ -43,7 +48,7 @@ UI/MCP 共用事务命令、revision、幂等回执；整理和模板插入不�
 
 ## 1. BeatDesign 是什么
 
-BeatDesign 是一个免费、开源、本地优先的 AI 图片/视频创作工作台。它把 Studio、节点 Canvas、项目 Assets、本地视频 Editor、生成历史和 BeatAPI 连接放在同一个 Project 中。
+BeatDesign 是一个免费、开源、本地优先的 AI 图片/视频创作工作台。它把 Studio、节点 Canvas、项目 Assets、本地视频 Editor、生成历史和 Genway 连接放在同一个 Project 中。
 
 长期产品形态：
 
@@ -57,17 +62,17 @@ BeatDesign 是一个免费、开源、本地优先的 AI 图片/视频创作工�
 
 - 本地项目、素材、快照和时间线。
 - Studio、Canvas、Editor、Assets 和 Generation History。
-- 图片/视频生成、视频分析和后续音频能力入口。
+- 图片/视频生成和后续音频能力入口。
 - 本地媒体处理、预览、剪辑、诊断和导出。
 - Command Kernel、MCP、Codex Skill 和可视化交接。
-- BeatAPI 官方连接和 BYOK。
+- Genway 连接和 BYOK。
 
-### BeatAPI 服务负责
+### Genway 服务负责
 
 - 远程 AI 模型能力。
 - 异步任务、模型路由和服务计费。
-- 账号级并发限制，所有 BeatDesign Project 共享同一 BeatAPI 账号额度。
-- 用户通过自己的 BeatAPI API Key 使用服务。
+- 账号级并发限制，所有 BeatDesign Project 共享同一 Genway 账号额度。
+- 用户通过自己的 Genway API Key 使用服务。
 
 ### 不属于本仓库
 
@@ -84,10 +89,10 @@ Editor ─────┘                    │
                                 ▼
                          Local SQLite + Files
                                 │
-                         BeatAPI（确认后调用）
+                         Genway（确认后调用）
 ```
 
-- Studio：引导式单次生成和分析。
+- Studio：引导式单次生成。
 - Canvas：复杂生成、参考素材、分支和血缘。
 - Editor：时间组织、剪辑、音频、字幕和交付。
 - Assets：媒体事实来源，所有工作空间共享。
@@ -137,12 +142,12 @@ Codex / Claude Code / Other Agent
 - 本地上传图片、视频、音频后立即复制到项目目录。
 - 生成图片、视频和封面在展示前本地化。
 - 项目 Assets 和生成历史索引。
-- BeatAPI 与存储凭证保留在服务端。
+- Genway 与存储凭证保留在服务端。
 - BeatDesign 不会因另一个 Project 有运行中任务而拒绝新生成，也不设本地每 Project 并发上限；账号并发由当前 Generation Provider 返回的结果决定。
 
 ### Studio / Canvas
 
-- Studio 图片、视频生成和 Standard/Deep 视频分析。
+- Studio 图片、视频生成。
 - React Flow 节点 Canvas。
 - 图片、视频、音频 Asset Node。
 - 图片/视频 Generation Node、Generation Output 与多个版本。
@@ -161,7 +166,7 @@ Codex / Claude Code / Other Agent
 - 图片 Overlay 叠加，支持在预览中直接拖动，并可精确调整位置、宽度、透明度、旋转和淡入淡出；可通过 UI 或 MCP 替换为当前 Project 内任意图片 Asset，同时保留原有时间与变换参数；预览与 MP4 导出保持一致。
 - 浏览器本地预览。
 - 选区派生 MP4。
-- BeatAPI 选区 AI redo。
+- Genway 选区 AI redo（尚无付费真实调用验证）。
 - Redo 结果作为 Take 保存、激活和恢复 Original。
 - 完整 Timeline H.264/AAC MP4 导出。
 - 字幕在 Overlay 之后绘制，确保字幕始终位于最终画面层；支持四种共享样式预设，单条字幕可独立调整文字、时间、字号、最大宽度和垂直位置，UI 与 MCP 共用同一操作。
@@ -188,9 +193,10 @@ Codex / Claude Code / Other Agent
 - 幂等键会绑定首次 command；复用到另一个 command 会返回 `INVALID_COMMAND`，不会静默冒用旧结果。
 - UI 内部允许 revision-checked `editor.replace_document` 支撑 undo/redo 和本地自动保存；MCP 被明确禁止整份替换，只能调用 `editor.apply`。
 - Generation 的 `AssetFirstGenerationRequest` 已成为服务端权威输入：适配器媒体参数由 Asset ID 和当前 generation intent 编译，旧的客户端 URL 字段不再决定引用事实。
-- `AssetFirstGenerationRequest` v2 不保存通用首帧或尾帧角色；大多数模型仍由明确的 `@ImageN` Prompt 指令表达首尾帧语义。MiniMax H3 Max / Max Turbo 按其公开契约使用专用双槽位，并将附件顺序映射为首帧、尾帧。Adapter 负责翻译 Provider 字段和校验模型硬限制。
+- `AssetFirstGenerationRequest` v2 不保存通用首帧或尾帧角色；同时支持首尾帧和参考图的模型仍由明确的 `@ImageN` Prompt 指令表达首尾帧语义；这类模型一旦使用首尾帧指令，指令必须覆盖全部已附加图片，否则 Precheck 拒绝请求。只支持首尾帧的模型优先遵循指令，没有指令时按附件顺序映射为首帧、尾帧。Adapter 负责翻译 Provider 字段和校验模型硬限制。
 - UI 命令入口不再接受客户端 `origin`；服务端固定写入 `ui`，MCP 入口在内核边界固定写入 `mcp`。
-- Provider Contract 已将逻辑模型目录与 BeatAPI effectId、上传路径和上游模型名拆开；源码模型目录于 2026-10-30 对照 BeatAPI 实时目录更新，HappyHorse 和 Kling Motion Control 已退出新生成入口；旧项目历史保留。新增模型的付费端到端验证仍待完成。BeatAPI 是默认实现，Fork 可在源码扩展点注册其他 Provider。
+- Provider Contract 已将逻辑模型目录与上游模型名、上传路径拆开；源码模型目录依据 Genway API 文档编写，未与实时目录 `GET /v1/models` 核对。已退出目录的模型不能用于新生成，旧项目历史保留。所有模型的付费端到端验证仍待完成。Genway 是默认实现，Fork 可在源码扩展点注册其他 Provider。
+- Connections 的“模型”页可按类型（图片、视频）和单个模型开启或关闭生成功能；关闭项从 Canvas、Studio、MCP 的模型列表中隐藏，并在 Precheck 与 MCP 提交时被拒绝。已有卡片保留原模型并提示已关闭。默认全部开启。
 - 本地 stdio MCP Server 当前源码提供 38 个工具（Skill / Project / Asset / Canvas / Generation / Editor），模型和参数通过 capability discovery 暴露；Canvas / Editor 增量操作使用完整 JSON Schema，Agent 可直接发现操作类型和参数。MCP 生成直接调用当前 Provider，本地产品不重复实现 API Key、余额、计费或限流策略，只透传 Provider 的结果与错误。`bdesign_skill_list` / `bdesign_skill_get` 是不显示 MCP Resources 的宿主兼容入口；`bdesign_project_target` 绑定当前会话项目，Project/Canvas/Editor view 工具返回 Codex Browser handoff；`bdesign_asset_import` 把本地文件导入项目 Asset 库；`bdesign_asset_extract_frame` 与 `bdesign_canvas_continue_from_tail` 负责抽帧续写；Editor MCP 可导入 SRT、放置和替换任意项目图片 Overlay、调整叠层与单条字幕参数，并通过 `bdesign_editor_render` 将权威时间线导出为项目内 MP4 Asset。
 - Codex、Claude Code 与 WorkBuddy 接入包内含 `beatdesign-workspace` Skill，负责项目选择、字幕/续写工具编排、付费生成停点和可视化复核；三者共用同一 MCP 与本地 Project 数据，其中 Claude Code 和 WorkBuddy 使用本机 HTTP MCP。
 
