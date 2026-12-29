@@ -70,12 +70,16 @@ const checkAgain = async (generationId: string, effectId: number) => {
   return syncGeneration({ wmTaskId: generationId, effectId });
 };
 
-const createLocalAsset = async (projectId: string, mimeType = 'image/png') => {
+const createLocalAsset = async (
+  projectId: string,
+  mimeType = 'image/png',
+  content = 'local picture'
+) => {
   const persisted = await persistLocalProjectAsset({
     projectId,
     filename: mimeType === 'image/png' ? 'earlier-result.png' : 'earlier-result.webp',
     mimeType,
-    bytes: new TextEncoder().encode('local picture'),
+    bytes: new TextEncoder().encode(content),
   });
   const assetId = await recordUserAsset({
     id: persisted.assetId,
@@ -185,6 +189,63 @@ test('a generated project asset goes to Genway from disk and the result comes ba
     'result picture'
   );
   assert.ok((await listProjectAssets({ projectId: project.id })).length >= 2);
+});
+
+test('a picture used by several generations is uploaded once, until one is refused', async () => {
+  const project = await createProject({ name: 'Shared reference' });
+  const assetId = await createLocalAsset(project.id, 'image/png', 'a shared picture');
+  let uploads = 0;
+  let isRefusing = false;
+  const sentUploadIds: unknown[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === 'https://api.genway.io/v1/uploads') {
+      uploads += 1;
+      return Response.json({
+        id: `shared-${uploads}`,
+        kind: 'image',
+        url: `https://media.example.com/uploads/shared-${uploads}.png`,
+      });
+    }
+    if (url === 'https://api.genway.io/v1/jobs') {
+      sentUploadIds.push(JSON.parse(String(init?.body)).references[0].uploadId);
+      return isRefusing
+        ? Response.json({ error: { code: 'invalid_request' } }, { status: 400 })
+        : Response.json(
+            { id: `shared-job-${sentUploadIds.length}`, status: 'queued', outputs: [] },
+            { status: 201 }
+          );
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  console.warn = () => undefined;
+  console.error = () => undefined;
+  const submit = () =>
+    submitAssetFirstGeneration({
+      origin: 'ui',
+      generation: {
+        version: 2,
+        projectId: project.id,
+        modelId: 'nano-banana-pro',
+        mode: 'image',
+        prompt: 'A green sculpture',
+        references: [{ assetId, role: 'reference' }],
+        parameters: {},
+      },
+    });
+
+  await submit();
+  await submit();
+  assert.equal(uploads, 1);
+  assert.deepEqual(sentUploadIds, ['shared-1', 'shared-1']);
+
+  // A refused job may mean the stored copy is unusable, so it is stored anew.
+  isRefusing = true;
+  await submit();
+  isRefusing = false;
+  await submit();
+  assert.equal(uploads, 2);
+  assert.deepEqual(sentUploadIds, ['shared-1', 'shared-1', 'shared-1', 'shared-2']);
 });
 
 test('a local error after a paid submit leaves the job running', async () => {

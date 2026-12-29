@@ -21,7 +21,10 @@ import {
   getProjectAssetById,
   linkGenerationAsset,
 } from '@/core/workspace-lib/assets/user-assets';
-import { uploadManagedGenerationInput } from '@/core/workspace-storage/managed-generation-input';
+import {
+  forgetManagedGenerationInputs,
+  uploadManagedGenerationInput,
+} from '@/core/workspace-storage/managed-generation-input';
 import {
   getProject,
   loadProjectWithLatestSnapshot,
@@ -404,6 +407,14 @@ export async function submitAssetFirstGeneration({
           : {}),
       },
     });
+    // A stored copy the provider could not use must not fail every node that
+    // shares it. A full account says nothing about the files.
+    if (
+      (result.status >= 400 || result.body.status === 'failed') &&
+      result.body.refusal !== 'at_capacity'
+    ) {
+      forgetManagedGenerationInputs(prepared.authorizedDeliveryUrls);
+    }
     const generationId =
       typeof result.body.wmTaskId === 'string' ? result.body.wmTaskId : null;
     if (result.status < 400 && generationId) {
