@@ -1,3 +1,7 @@
+import {
+  findScheduleProblem,
+  pickCardSchedule,
+} from '@/core/beatcanvas/card-schedule';
 import type {
   CanvasAssetCard,
   CanvasCard,
@@ -58,6 +62,13 @@ export type CanvasOperation =
       sourceCardIds?: string[];
       side?: 'left' | 'right';
       offsetIndex?: number;
+    }
+  | {
+      type: 'set_card_schedule';
+      cardId: string;
+      index?: number | null;
+      startTime?: number | null;
+      endTime?: number | null;
     }
   | {
       type: 'set_references';
@@ -245,6 +256,30 @@ export function applyCanvasOperations(
         ),
       }));
       changedIds.push(operation.cardId);
+      continue;
+    }
+
+    if (operation.type === 'set_card_schedule') {
+      const position = cards.findIndex((card) => card.id === operation.cardId);
+      const card = cards[position];
+      if (!card) {
+        throw new Error(`Canvas card ${operation.cardId} was not found.`);
+      }
+      const { index, startTime, endTime, ...rest } = card;
+      const next = {
+        index: operation.index === undefined ? index : operation.index,
+        startTime:
+          operation.startTime === undefined ? startTime : operation.startTime,
+        endTime: operation.endTime === undefined ? endTime : operation.endTime,
+      };
+      const problem = findScheduleProblem(next);
+      if (problem) {
+        throw new Error(
+          `Canvas card ${card.id} cannot take this schedule: ${problem === 'endWithoutStart' ? 'an end needs a start' : `${problem} is not valid`}.`
+        );
+      }
+      cards[position] = { ...rest, ...pickCardSchedule(next) } as CanvasCard;
+      changedIds.push(card.id);
       continue;
     }
 

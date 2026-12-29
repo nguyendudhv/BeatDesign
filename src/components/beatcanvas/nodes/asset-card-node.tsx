@@ -15,6 +15,7 @@ import {
 import { enqueueMediaMetadataLoad } from '@/core/media/media-load-queue';
 import { seekStaticVideoPreview } from '@/core/media/video-preview';
 import { getBeatCanvasNodeCopy } from './beatcanvas-node-copy';
+import { CardScheduleChip } from './card-schedule-chip';
 import type { BeatCanvasFlowNode } from '../react-flow/beatcanvas-react-flow-types';
 
 function QueuedVideo({
@@ -51,6 +52,7 @@ export function AssetCardNode({
     durationSec,
     audioRole,
     clipCount,
+    schedule = '',
   } = props;
   const shapeCopy = getBeatCanvasNodeCopy();
   const isContain = fitMode === 'contain';
@@ -116,6 +118,15 @@ export function AssetCardNode({
         position={Position.Left}
         className="!pointer-events-none !h-px !w-px !border-0 !bg-transparent !opacity-0"
       />
+      {cardMediaType === 'video' || cardMediaType === 'audio' ? (
+        <CardScheduleChip
+          nodeId={id}
+          schedule={schedule}
+          selected={selected}
+          emptyLabel={shapeCopy.setSchedule}
+          editLabel={shapeCopy.editSchedule}
+        />
+      ) : null}
       <div
         data-card-id={id}
         className="group cursor-grab active:cursor-grabbing"

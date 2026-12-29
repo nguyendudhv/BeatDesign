@@ -54,6 +54,8 @@ export type AssetCardNodeProps = {
   audioRole?: string;
   timelineId?: string | null;
   clipCount?: number | null;
+  /** Formatted schedule; empty when none is declared. */
+  schedule?: string;
 };
 
 export type GenerationCardNodeProps = {
@@ -69,6 +71,8 @@ export type GenerationCardNodeProps = {
   latestOutputText?: string | null;
   analysisReportCount?: number;
   takes?: GenerationTake[];
+  /** Formatted schedule; empty when none is declared. */
+  schedule?: string;
 };
 
 export type WorkflowGroupNodeProps = {

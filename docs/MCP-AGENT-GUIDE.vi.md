@@ -34,7 +34,8 @@ có thông báo lỗi.
    phiên bản, server tự áp lại lên bản mới nhất (tối đa 3 lần thử). Hãy đọc trạng thái ngay
    trước khi ghi, để không đè lên chỉnh sửa người dùng vừa làm.
 6. **Kiểm tra `changedIds` sau khi ghi.** ID không tồn tại bị bỏ qua lặng lẽ ở
-   `remove_card`, `move_card`, `place_card` và `set_references`.
+   `remove_card`, `move_card`, `place_card` và `set_references`. Riêng `set_card_schedule`
+   báo lỗi khi ID không tồn tại.
 7. **`bdesign_generation_submit` tốn tiền thật.** Genway tính phí khi nhận job. Chỉ gọi khi
    người dùng đã đồng ý đúng lần tạo đó. Không tự gửi lại khi lỗi.
 8. **Chỉ báo "đã mở trình duyệt" khi bạn thật sự mở được.** Nếu không, đưa `workspaceUrl`
@@ -301,6 +302,15 @@ Mỗi kết quả trả về `id`: đó là `assetId` dùng ở các bước sau
   sau, nên vị trí người dùng kéo tay được giữ nguyên.
 - Card mới nên có `frame` hoặc `place_card`.
 - Đổi danh sách tham chiếu bằng `set_references`.
+- Khai báo vị trí của node trong video hoàn chỉnh bằng `set_card_schedule`. Lệnh này chỉ đổi
+  ba trường, không đụng tới `prompt` hay tham chiếu:
+
+  ```json
+  { "type": "set_card_schedule", "cardId": "m01b", "index": 2, "startTime": 10, "endTime": 20 }
+  ```
+
+  Thời gian tính bằng giây. Bỏ trống một trường thì giữ nguyên, `null` thì xóa. `endTime` cần
+  có `startTime` và phải lớn hơn.
 
 ### 4.4. Tạo ảnh hoặc video (tốn phí)
 
@@ -457,6 +467,10 @@ Ví dụ với video và nhạc đều dài 6 giây. Timeline được tự tạ
 
 **Hành vi cần nhớ:**
 
+- Nếu node có `startTime` / `endTime` (đọc bằng `bdesign_canvas_get`), đặt clip đúng
+  `startTime` đó và cắt bằng `trim_clip` khi video dài hơn `endTime - startTime`. Đặt
+  `clipId` là `clip:slot:<cardId>` để nút "Add to timeline" trên Canvas nhận ra và cập nhật
+  đúng clip.
 - `add_clip` không có `startTime` thì nối vào cuối track. Có `startTime` thì **được phép**
   chồng lên clip khác, và lỗi này sẽ chặn render.
 - `trim_clip` không dời clip phía sau. `move_clip` từ chối nếu gây chồng trên cùng track.

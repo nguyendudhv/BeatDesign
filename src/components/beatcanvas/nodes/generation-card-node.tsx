@@ -21,6 +21,7 @@ import {
 } from '@/core/media/video-preview';
 
 import { getBeatCanvasNodeCopy } from './beatcanvas-node-copy';
+import { CardScheduleChip } from './card-schedule-chip';
 import type { BeatCanvasFlowNode } from '../react-flow/beatcanvas-react-flow-types';
 import { fireGenerationCardHover } from '../beatcanvas-generation-hover-bridge';
 import { useGenerationActivity } from '../generation-activity-store';
@@ -215,6 +216,7 @@ export function GenerationCardNode({
     latestOutputText = null,
     analysisReportCount = 0,
     takes = [],
+    schedule = '',
   } = props;
   // The activity starts with the click, before the first saved status change.
   const isBusy =
@@ -318,6 +320,15 @@ export function GenerationCardNode({
         position={Position.Left}
         className="!pointer-events-none !h-px !w-px !border-0 !bg-transparent !opacity-0"
       />
+      {cardMediaType === 'video' && !isAnalysis && !isCompactActionNode ? (
+        <CardScheduleChip
+          nodeId={id}
+          schedule={schedule}
+          selected={selected}
+          emptyLabel={shapeCopy.setSchedule}
+          editLabel={shapeCopy.editSchedule}
+        />
+      ) : null}
       <div
         data-card-id={id}
         className="group cursor-grab active:cursor-grabbing"

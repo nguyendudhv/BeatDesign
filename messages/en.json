@@ -414,7 +414,9 @@
           "latestResult": "Latest result",
           "viewResult": "View result",
           "cancelJob": "Cancel job",
-          "runAgain": "Run again"
+          "runAgain": "Run again",
+          "setSchedule": "Set time",
+          "editSchedule": "Timeline place"
         }
       },
       "emptyState": {
@@ -477,6 +479,22 @@
         "storyboard": "Shot prompt",
         "placeholder": "Write a script, character description, or shot prompt…",
         "referenceHint": "Attach from a generation node’s reference picker"
+      },
+      "schedule": {
+        "title": "Timeline place · {name}",
+        "hint": "Order and seconds in the finished video. “Add to timeline” puts the clip at the start time. Write times as 0:10, 1:30.5 or seconds.",
+        "index": "Index",
+        "start": "Start",
+        "end": "End",
+        "save": "Save",
+        "clear": "Clear",
+        "cancel": "Cancel",
+        "problem": {
+          "index": "Index is a whole number from 0.",
+          "startTime": "Start is not a time. Write 0:10 or seconds.",
+          "endTime": "End is a time later than the start.",
+          "endWithoutStart": "Fill in a start for this end."
+        }
       }
     },
     "editor": {
@@ -732,7 +750,9 @@
         "empty": "Generate or upload an asset to start this project collection.",
         "images": "Images",
         "videos": "Videos",
-        "audios": "Audio"
+        "audios": "Audio",
+        "timelineSlotTaken": "{count} clip(s) not added because their time is already used: {names}",
+        "timelineAlreadyPlaced": "These clips are already on the timeline."
       },
       "apiConfig": {
         "modelsTab": "Models",

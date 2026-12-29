@@ -67,6 +67,10 @@ type CanvasCardBase = {
   pinnedOutputId?: string | null;
   audioRole?: 'music' | 'voice' | 'sound_effect' | 'source_audio' | 'reference';
   durationSec?: number | null;
+  /** Place of this node's result in the finished video; see card-schedule. */
+  index?: number | null;
+  startTime?: number | null;
+  endTime?: number | null;
   waveformPeaks?: number[];
   timelineId?: string | null;
   clipCount?: number | null;

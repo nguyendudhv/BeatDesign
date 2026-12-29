@@ -1,7 +1,10 @@
 import type { RecentAsset } from '@/core/workspace-lib/app/workspace-client-api';
 import { createCommandId } from '@/core/commands/contracts';
 import { executeProjectCommand } from '@/core/commands/client';
-import type { EditorOperation } from '@/core/commands/editor-commands';
+import {
+  planTimelineOperations,
+  type TimelineEntry,
+} from '@/core/editor/scheduled-clips';
 import type { TimelineDocument } from '@/core/editor/timeline-document';
 import { apiJsonGet } from '@/lib/api-client';
 
@@ -63,19 +66,42 @@ export async function addProjectAssetsToTimeline({
   assets: Array<{
     asset: RecentAsset;
     mediaType: 'image' | 'video' | 'audio';
+    /** Set when the Canvas node declares where its result belongs. */
+    slot?: {
+      cardId: string;
+      name: string;
+      index?: number | null;
+      startTime?: number | null;
+      endTime?: number | null;
+    };
   }>;
 }) {
   if (assets.length === 0) throw new Error('Select at least one timeline asset');
   if (assets.some(({ asset }) => !asset.id?.trim())) {
     throw new Error('Timeline clips must reference a project asset');
   }
+  // Two nodes may show the same media at different seconds.
   const uniqueAssets = Array.from(
-    new Map(assets.map((entry) => [entry.asset.id, entry])).values()
+    new Map(
+      assets.map((entry) => [
+        `${entry.slot?.cardId ?? ''}:${entry.asset.id}`,
+        entry,
+      ])
+    ).values()
   );
-  const prepared = await Promise.all(
-    uniqueAssets.map(async ({ asset, mediaType }) => ({
-      asset,
-      mediaType,
+  const entries: TimelineEntry[] = await Promise.all(
+    uniqueAssets.map(async ({ asset, mediaType, slot }) => ({
+      ...slot,
+      assetId: asset.id,
+      name:
+        slot?.name?.trim() ||
+        asset.filename?.trim() ||
+        (mediaType === 'audio'
+          ? 'Audio'
+          : mediaType === 'image'
+            ? 'Image'
+            : 'Video'),
+      sourceType: mediaType,
       sourceDuration:
         mediaType === 'image'
           ? DEFAULT_IMAGE_CLIP_DURATION
@@ -85,49 +111,54 @@ export async function addProjectAssetsToTimeline({
     }))
   );
   const batchId = createCommandId();
-  const operations: EditorOperation[] = prepared.map(
-    ({ asset, mediaType, sourceDuration }, index) => ({
-      type: 'add_clip' as const,
-      clipId: `clip:${batchId}:${asset.id}:${index}`,
-      assetId: asset.id,
-      sourceUrl: '',
-      name:
-        asset.filename?.trim() ||
-        (mediaType === 'audio'
-          ? 'Audio'
-          : mediaType === 'image'
-            ? 'Image'
-            : 'Video'),
-      sourceType: mediaType,
-      sourceDuration,
-      ...(mediaType === 'audio'
-        ? { startTime: 0, audioRole: 'music' as const }
-        : {}),
-    })
-  );
 
   const endpoint = `/api/app/projects/${encodeURIComponent(projectId)}/timeline`;
-  const initial = await apiJsonGet<TimelineStatePayload>(endpoint);
-  const execute = (expectedRevision: number | null) =>
-    executeProjectCommand({
+  const attempt = async () => {
+    const current = (await apiJsonGet<TimelineStatePayload>(endpoint)).timeline;
+    const plan = planTimelineOperations({
+      document: current?.document ?? null,
+      entries,
+      batchId,
+    });
+    // Nothing to write when every clip is already in place or has no room.
+    if (current && plan.operations.length === 0) {
+      return { plan, timeline: current, failure: null };
+    }
+    const result = await executeProjectCommand({
       projectId,
       commandId: batchId,
       idempotencyKey: batchId,
-      expectedRevision,
-      command: { type: 'editor.apply', operations },
+      expectedRevision: current?.version ?? null,
+      command: { type: 'editor.apply', operations: plan.operations },
     });
-  let result = await execute(initial.timeline?.version ?? null);
-  if (!result.ok && result.code === 'REVISION_CONFLICT') {
-    const latest = await apiJsonGet<TimelineStatePayload>(endpoint);
-    result = await execute(latest.timeline?.version ?? null);
-  }
-  if (!result.ok || !result.data.timeline || typeof result.revision !== 'number') {
-    throw new Error(result.ok ? 'Timeline command returned no document' : result.message);
-  }
+    if (
+      !result.ok ||
+      !result.data.timeline ||
+      typeof result.revision !== 'number'
+    ) {
+      return {
+        plan,
+        timeline: null,
+        failure: result.ok
+          ? { code: null, message: 'Timeline command returned no document' }
+          : result,
+      };
+    }
+    return {
+      plan,
+      timeline: { document: result.data.timeline, version: result.revision },
+      failure: null,
+    };
+  };
+
+  let outcome = await attempt();
+  // Plan again from the newer Timeline, so a clip is not put on top of another.
+  if (outcome.failure?.code === 'REVISION_CONFLICT') outcome = await attempt();
+  if (!outcome.timeline) throw new Error(outcome.failure?.message);
   return {
-    timeline: {
-      document: result.data.timeline,
-      version: result.revision,
-    },
+    timeline: outcome.timeline,
+    occupied: outcome.plan.occupied,
+    alreadyPlaced: outcome.plan.alreadyPlaced,
+    changed: outcome.plan.operations.length > 0,
   };
 }

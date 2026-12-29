@@ -57,6 +57,10 @@ import { toast } from 'sonner';
 import {
   addProjectAssetsToTimeline,
 } from '@/core/editor/timeline-client';
+import {
+  pickCardSchedule,
+  resolveScheduleNode,
+} from '@/core/beatcanvas/card-schedule';
 import { extractVideoFrame } from '@/core/media/video-frame';
 import { uploadLocalProjectAsset } from '@/core/workspace-lib/app/local-project-asset-client';
 import { useCanvasComposerLabels } from './use-canvas-composer-labels';
@@ -67,6 +71,7 @@ import { useGenerationModules } from '@/components/app/use-generation-modules';
 import { useBeatCanvasGenerationRuntime } from './use-beatcanvas-generation-runtime';
 import { useGroupGeneration } from './use-group-generation';
 import { GroupGenerationDialog } from './group-generation-dialog';
+import { CardScheduleDialog } from './card-schedule-dialog';
 import { GenerationJobDialog } from './generation-job-dialog';
 import {
   type UploadIntent,
@@ -1100,21 +1105,28 @@ export function BeatCanvasShell({
     setIsAddingSelectionToTimeline(true);
     void addProjectAssetsToTimeline({
       projectId,
-      assets: selectedTimelineMedia.map(({ mediaCard }) => ({
-        asset: {
-          id: mediaCard.assetId as string,
-          publicUrl: mediaCard.url!,
-          filename: mediaCard.name,
-          width: null,
-          height: null,
-          durationMs:
-            typeof mediaCard.durationSec === 'number'
-              ? mediaCard.durationSec * 1000
-              : null,
-          createdAt: new Date().toISOString(),
-        },
-        mediaType: mediaCard.type as 'video' | 'audio',
-      })),
+      assets: selectedTimelineMedia.map(({ sourceCard, mediaCard }) => {
+        const node = resolveScheduleNode(sourceCard, canvasCards);
+        const schedule = pickCardSchedule(node);
+        return {
+          asset: {
+            id: mediaCard.assetId as string,
+            publicUrl: mediaCard.url!,
+            filename: mediaCard.name,
+            width: null,
+            height: null,
+            durationMs:
+              typeof mediaCard.durationSec === 'number'
+                ? mediaCard.durationSec * 1000
+                : null,
+            createdAt: new Date().toISOString(),
+          },
+          mediaType: mediaCard.type as 'video' | 'audio',
+          ...(Object.keys(schedule).length > 0
+            ? { slot: { cardId: node.id, name: node.name, ...schedule } }
+            : {}),
+        };
+      }),
     })
       .then((saved) => {
         const document = saved.timeline?.document;
@@ -1176,17 +1188,31 @@ export function BeatCanvasShell({
             lastRenderAssetId: document.lastRenderAssetId,
           });
         }
-        toast.success(
-          projectAssetsT(
-            selectedTimelineMedia.length > 1
-              ? 'timelineCreated'
-              : 'addedToTimeline'
-          )
-        );
+        if (saved.occupied.length > 0) {
+          toast.warning(
+            projectAssetsT('timelineSlotTaken', {
+              count: saved.occupied.length,
+              names: saved.occupied.slice(0, 5).join(', '),
+            }),
+            { duration: 10_000 }
+          );
+        }
+        if (saved.changed) {
+          toast.success(
+            projectAssetsT(
+              selectedTimelineMedia.length > 1
+                ? 'timelineCreated'
+                : 'addedToTimeline'
+            )
+          );
+        } else if (saved.alreadyPlaced > 0) {
+          toast.info(projectAssetsT('timelineAlreadyPlaced'));
+        }
       })
       .catch((error: Error) => toast.error(error.message))
       .finally(() => setIsAddingSelectionToTimeline(false));
   }, [
+    canvasCards,
     canvasCardsRef,
     createConnectorBetweenCards,
     editorRef,
@@ -1869,6 +1895,13 @@ export function BeatCanvasShell({
         <GenerationJobDialog
           onCancelJob={(nodeId) => void cancelGeneration(nodeId)}
           onRunAgain={handleGenerateNode}
+        />
+        <CardScheduleDialog
+          getCard={(nodeId) => canvasCardsRef.current[nodeId]}
+          onSave={(nodeId, schedule) => {
+            recordCanvasHistory();
+            updateCanvasCard(nodeId, schedule);
+          }}
         />
 
         {isWorkspaceReady && <CanvasOrganizationPanel

@@ -65,6 +65,7 @@ const legacyCanvasOps = new Set([
   'move_card',
   'place_card',
   'set_references',
+  'set_card_schedule',
   'upsert_timeline_node',
 ]);
 export function requiresExplicitEnvelope(command: {

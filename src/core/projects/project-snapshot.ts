@@ -1,3 +1,4 @@
+import { pickCardSchedule } from '@/core/beatcanvas/card-schedule';
 import type { CanvasCard } from '@/core/beatcanvas/canvas-types';
 import {
   normalizeCanvasOrganization,
@@ -320,6 +321,7 @@ const normalizeCard = (value: unknown): CanvasCard | null => {
     durationSec: isFiniteNumber(value.durationSec)
       ? Math.max(0, value.durationSec)
       : null,
+    ...pickCardSchedule(value),
     waveformPeaks: Array.isArray(value.waveformPeaks)
       ? value.waveformPeaks
           .filter(isFiniteNumber)

@@ -414,7 +414,9 @@
           "latestResult": "最新の結果",
           "viewResult": "結果を見る",
           "cancelJob": "ジョブを中止",
-          "runAgain": "再実行"
+          "runAgain": "再実行",
+          "setSchedule": "時間を設定",
+          "editSchedule": "タイムライン上の位置"
         }
       },
       "emptyState": {
@@ -477,6 +479,22 @@
         "storyboard": "ショット指示",
         "placeholder": "脚本、キャラクター設定、ショット指示を記入…",
         "referenceHint": "生成ノードの参照からこのテキストを選択"
+      },
+      "schedule": {
+        "title": "タイムライン上の位置 · {name}",
+        "hint": "完成動画での順番と秒数です。「タイムラインに追加」は開始時間の位置にクリップを置きます。時間は 0:10、1:30.5 または秒数で入力します。",
+        "index": "番号",
+        "start": "開始",
+        "end": "終了",
+        "save": "保存",
+        "clear": "消去",
+        "cancel": "キャンセル",
+        "problem": {
+          "index": "番号は 0 以上の整数です。",
+          "startTime": "開始時間が正しくありません。0:10 か秒数で入力してください。",
+          "endTime": "終了は開始より後の時間にしてください。",
+          "endWithoutStart": "終了を指定するには開始を入力してください。"
+        }
       }
     },
     "editor": {
@@ -732,7 +750,9 @@
         "empty": "素材を生成またはアップロードして、このプロジェクトのコレクションを始めます。",
         "images": "画像",
         "videos": "動画",
-        "audios": "音声"
+        "audios": "音声",
+        "timelineSlotTaken": "{count} 件のクリップは時間が使用済みのため追加されませんでした：{names}",
+        "timelineAlreadyPlaced": "これらのクリップはすでにタイムラインにあります。"
       },
       "apiConfig": {
         "modelsTab": "モデル",

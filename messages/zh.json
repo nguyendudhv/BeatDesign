@@ -414,7 +414,9 @@
           "latestResult": "最新结果",
           "viewResult": "查看结果",
           "cancelJob": "取消任务",
-          "runAgain": "重新生成"
+          "runAgain": "重新生成",
+          "setSchedule": "设置时间",
+          "editSchedule": "时间线位置"
         }
       },
       "emptyState": {
@@ -477,6 +479,22 @@
         "storyboard": "分镜提示词",
         "placeholder": "在这里编写剧本、角色设定或分镜提示词…",
         "referenceHint": "在生成节点的参考选择器中引用此文本"
+      },
+      "schedule": {
+        "title": "时间线位置 · {name}",
+        "hint": "成片中的顺序和秒数。“添加到时间线”会把片段放到开始时间处。时间可写作 0:10、1:30.5 或秒数。",
+        "index": "序号",
+        "start": "开始",
+        "end": "结束",
+        "save": "保存",
+        "clear": "清除",
+        "cancel": "取消",
+        "problem": {
+          "index": "序号须为不小于 0 的整数。",
+          "startTime": "开始时间无效。请输入 0:10 或秒数。",
+          "endTime": "结束时间须晚于开始时间。",
+          "endWithoutStart": "填写结束时间前请先填写开始时间。"
+        }
       }
     },
     "editor": {
@@ -732,7 +750,9 @@
         "empty": "生成或上传第一个素材，开始建立这个项目的素材集合。",
         "images": "图片",
         "videos": "视频",
-        "audios": "音频"
+        "audios": "音频",
+        "timelineSlotTaken": "{count} 个片段未添加，因为其时间段已被占用：{names}",
+        "timelineAlreadyPlaced": "这些片段已在时间线上。"
       },
       "apiConfig": {
         "modelsTab": "模型",

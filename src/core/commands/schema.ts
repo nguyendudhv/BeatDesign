@@ -19,6 +19,7 @@ import type { BeatDesignCommand } from './executor';
 const commandIdSchema = z.string().trim().min(1).max(200);
 const finiteTimeSchema = z.number().finite().min(0).max(86_400);
 const positiveDurationSchema = z.number().finite().positive().max(86_400);
+const scheduleIndexSchema = z.number().int().min(0).max(100_000);
 
 const frameSchema = z
   .object({
@@ -165,6 +166,9 @@ const canvasCardCommonShape = {
   pinnedOutputId: commandIdSchema.nullable().optional(),
   audioRole: audioRoleSchema.optional(),
   durationSec: finiteTimeSchema.nullable().optional(),
+  index: scheduleIndexSchema.nullable().optional(),
+  startTime: finiteTimeSchema.nullable().optional(),
+  endTime: finiteTimeSchema.nullable().optional(),
   waveformPeaks: z.array(z.number().finite().min(0).max(1)).max(256).optional(),
   timelineId: commandIdSchema.nullable().optional(),
   clipCount: z.number().int().min(0).max(10_000).nullable().optional(),
@@ -319,6 +323,18 @@ const legacyCanvasOperationSchema = z.discriminatedUnion('type', [
       offsetIndex: z.number().int().min(0).max(499).default(0),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('set_card_schedule'),
+      cardId: commandIdSchema,
+      index: scheduleIndexSchema.nullable().optional(),
+      startTime: finiteTimeSchema.nullable().optional(),
+      endTime: finiteTimeSchema.nullable().optional(),
+    })
+    .strict()
+    .describe(
+      'Declare where a media node belongs in the finished video: its order and its start and end in seconds. Only the fields given change; null clears one. An end needs a start and must come after it.'
+    ),
   z
     .object({
       type: z.literal('set_references'),

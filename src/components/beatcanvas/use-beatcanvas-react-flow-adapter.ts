@@ -34,6 +34,7 @@ import {
   isCanvasOutputCard,
 } from '@/core/beatcanvas/canvas-types';
 import { getDraftDefaultsFromModel } from '@/core/beatcanvas/draft-defaults';
+import { formatCardSchedule } from '@/core/beatcanvas/card-schedule';
 import { buildDraftShapeText } from '@/core/beatcanvas/draft-shape';
 import { getSelectableModel } from '@/core/beatcanvas/generation-controller';
 import {
@@ -179,6 +180,7 @@ const getDraftShapeSignature = (
     card.workflowTemplateId ?? '',
     card.pinnedOutputId ?? '',
     card.referenceCardIds.join('|'),
+    formatCardSchedule(card),
     outputs
       .map((output) =>
         [
@@ -202,6 +204,7 @@ const getAssetShapeSignature = (card: CanvasCard) =>
     card.type,
     card.url ?? '',
     card.sourceGenerationId ?? '',
+    formatCardSchedule(card),
   ].join('::');
 
 export const buildGenerationCardPresentation = ({
@@ -947,6 +950,7 @@ export function useBeatCanvasReactFlowAdapter({
           h: size.h,
           cardMediaType: card.type,
           label: buildDraftShapeText(card),
+          schedule: formatCardSchedule(card),
           ...presentation,
         },
       });
@@ -1026,6 +1030,7 @@ export function useBeatCanvasReactFlowAdapter({
         audioRole: card.audioRole,
         timelineId: card.timelineId,
         clipCount: card.clipCount,
+        schedule: formatCardSchedule(card),
       },
     });
   }, []);
@@ -1137,6 +1142,7 @@ export function useBeatCanvasReactFlowAdapter({
           audioRole: audioRole ?? existingCard?.audioRole,
           timelineId: timelineId ?? existingCard?.timelineId,
           clipCount: clipCount ?? existingCard?.clipCount,
+          schedule: existingCard ? formatCardSchedule(existingCard) : '',
         },
       });
 
@@ -1551,6 +1557,7 @@ export function useBeatCanvasReactFlowAdapter({
           h: size.h,
           cardMediaType: defaults.type,
           label: buildDraftShapeText(nextCard),
+          schedule: formatCardSchedule(nextCard),
           status: 'idle',
           takes: [],
         },
