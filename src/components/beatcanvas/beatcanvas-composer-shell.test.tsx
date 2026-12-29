@@ -146,6 +146,58 @@ test('default composer renders the prompt input inline with the character count 
   );
 });
 
+/**
+ * Counts what the composer's two-column grid lays out. A `display: contents`
+ * element is not a cell itself: its children are.
+ */
+function countHeaderCells(html: string) {
+  const start = html.indexOf('<div class="grid min-w-0');
+  assert.notEqual(start, -1);
+  // One entry per open element, true when it is `display: contents`.
+  const open: boolean[] = [];
+  let cells = 0;
+  for (const [tag] of html.slice(start).matchAll(/<\/?[a-z][^>]*>/gi)) {
+    if (tag.startsWith('</')) open.pop();
+    else {
+      const isContents = /class="(?:[^"]* )?contents[ "]/.test(tag);
+      if (open.length > 0 && !isContents && open.slice(1).every(Boolean)) {
+        cells += 1;
+      }
+      if (!tag.endsWith('/>')) open.push(isContents);
+    }
+    if (open.length === 0) break;
+  }
+  return cells;
+}
+
+test('reference chips share the prompt column instead of pushing the prompt over them', () => {
+  const html = renderToStaticMarkup(
+    <BeatCanvasComposerShell
+      activeDraftCard={draftCard}
+      composerRef={{ current: null }}
+      isDraftBusy={false}
+      isPromptComposing={false}
+      labels={labels}
+      onActiveComposerCardIdChange={() => {}}
+      onPromptChange={() => {}}
+      onPromptCommit={() => {}}
+      onGenerateDraft={() => {}}
+      onPromptCompositionChange={() => {}}
+      promptCharacterCount={0}
+      promptCharacterLimit={1000}
+      promptInputValue="A prompt"
+      promptPlaceholder="Prompt"
+      presentation={{ kind: 'default' }}
+      promptAccessory={<span>@Image1</span>}
+    >
+      <div>controls</div>
+    </BeatCanvasComposerShell>
+  );
+
+  // The prompt column and the counter column, nothing that wraps to a second row.
+  assert.equal(countHeaderCells(html), 2);
+});
+
 test('default composer hides estimated generation credits from the primary CTA', () => {
   const html = renderToStaticMarkup(
     <BeatCanvasComposerShell

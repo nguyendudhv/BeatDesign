@@ -158,7 +158,7 @@ export function BeatCanvasComposerShell({
       {/* ── Header row ── */}
       <div className="px-3.5 pt-3">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2">
-          <div suppressHydrationWarning className="contents">
+          <div suppressHydrationWarning className="min-w-0">
             {renderedPromptAccessory ? (
               <div
                 data-composer-reference-row
