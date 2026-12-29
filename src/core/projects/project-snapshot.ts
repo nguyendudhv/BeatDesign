@@ -142,6 +142,20 @@ const normalizeActiveTemplateWorkflow = (
   };
 };
 
+/**
+ * One key order, whoever built the object. The command schema reorders keys, and
+ * the editor compares what it saved with what it holds as text.
+ */
+const sortKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([left], [right]) => (left < right ? -1 : 1))
+      .map(([key, entry]) => [key, sortKeys(entry)])
+  );
+};
+
 const normalizeCard = (value: unknown): CanvasCard | null => {
   if (!isRecord(value)) {
     return null;
@@ -188,7 +202,7 @@ const normalizeCard = (value: unknown): CanvasCard | null => {
       ? value.generationRunId.slice(0, MAX_ID_CHARS)
       : null;
   const generationSnapshot = isRecord(value.generationSnapshot)
-    ? (value.generationSnapshot as CanvasCard['generationSnapshot'])
+    ? (sortKeys(value.generationSnapshot) as CanvasCard['generationSnapshot'])
     : null;
   if (
     kind === 'output' &&

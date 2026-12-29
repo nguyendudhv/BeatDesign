@@ -138,6 +138,32 @@ export type ProjectSnapshotRestorePlan = {
   connectors: SnapshotConnector[];
 };
 
+/**
+ * A generation card with a result but no prompt shows the prompt that made the
+ * result: the pinned one, otherwise the newest. A prompt being written stays.
+ */
+const withResultPrompt = (
+  card: CanvasGenerationCard,
+  cards: CanvasCard[]
+): CanvasGenerationCard => {
+  if (card.prompt) return card;
+  const results = cards
+    .filter(isCanvasOutputCard)
+    .filter(
+      (output) =>
+        output.sourceConfigCardId === card.id &&
+        output.generationSnapshot.prompt
+    )
+    .sort((left, right) =>
+      right.generationSnapshot.capturedAt.localeCompare(
+        left.generationSnapshot.capturedAt
+      )
+    );
+  const shown =
+    results.find((output) => output.id === card.pinnedOutputId) ?? results[0];
+  return shown ? { ...card, prompt: shown.generationSnapshot.prompt } : card;
+};
+
 export const createProjectSnapshotRestorePlan = (
   document: ProjectSnapshotDocument
 ): ProjectSnapshotRestorePlan => {
@@ -163,7 +189,7 @@ export const createProjectSnapshotRestorePlan = (
     .filter(isCanvasGenerationCard)
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((card) => ({
-      card,
+      card: withResultPrompt(card, document.cards),
       frame: document.frames[card.id],
     }));
 
