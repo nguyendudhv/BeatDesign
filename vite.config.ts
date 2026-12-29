@@ -38,6 +38,25 @@ export default defineConfig({
         });
       },
     },
+    {
+      // The dev server hands each request on to the app over connections it
+      // keeps and reuses. A request sent on one that the app closes for being
+      // idle, which happens while the app is busy, fails with ECONNRESET.
+      name: 'beatdesign-fresh-app-connections',
+      enforce: 'pre',
+      configureServer(server) {
+        server.middlewares.use((request, _response, next) => {
+          // The request is handed on with the headers as they arrived.
+          const headers = request.rawHeaders;
+          for (let i = headers.length - 2; i >= 0; i -= 2) {
+            if (headers[i].toLowerCase() === 'connection') headers.splice(i, 2);
+          }
+          headers.push('connection', 'close');
+          request.headers.connection = 'close';
+          next();
+        });
+      },
+    },
     // MDX must run before the react plugin so JSX in compiled MDX gets transformed.
     { enforce: 'pre', ...mdx({ providerImportSource: '@mdx-js/react' }) },
     tailwindcss(),
