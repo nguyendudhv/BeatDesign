@@ -34,6 +34,16 @@ const hasHydratableProjectSnapshot = (
 const valuesEqual = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);
 
+/** The camera is only a view of the Canvas, so moving it is not an edit. */
+const hasSameContent = (
+  left: ProjectSnapshotDocument,
+  right: ProjectSnapshotDocument
+) =>
+  valuesEqual(
+    { ...left, camera: undefined },
+    { ...right, camera: undefined }
+  );
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -352,9 +362,13 @@ export function useProjectSnapshotLifecycle({
       const serialized = JSON.stringify(buildSnapshotRef.current());
       pendingProjectSnapshotRef.current = serialized;
       await saveSerializedSnapshot(serialized, allowEmptyProjectSnapshot);
+      // A camera that moved meanwhile is left to the next autosave.
       if (
-        JSON.stringify(buildSnapshotRef.current()) ===
-        lastSavedProjectSnapshotRef.current
+        lastSavedProjectSnapshotRef.current &&
+        hasSameContent(
+          buildSnapshotRef.current(),
+          JSON.parse(lastSavedProjectSnapshotRef.current)
+        )
       ) {
         pendingProjectSnapshotRef.current = null;
         return;
@@ -611,6 +625,7 @@ export function useProjectSnapshotLifecycle({
   useEffect(() => {
     if (!isCanvasReady || !isHydratedFromProject) return;
 
+    // The page is going away, so this write cannot wait its turn in the queue.
     const flushPendingSnapshot = () => {
       const serializedSnapshot =
         pendingProjectSnapshotRef.current ??
@@ -628,27 +643,56 @@ export function useProjectSnapshotLifecycle({
         );
         if (!operations.length) return;
         const commandId = createCommandId();
-        void fetch(`/api/app/projects/${encodeURIComponent(projectId)}/commands`, {
-          method: 'POST',
-          headers: buildProjectSnapshotRequestHeaders(),
-          body: JSON.stringify({
-            commandId,
-            idempotencyKey: commandId,
-            expectedRevision: lastSavedProjectSnapshotVersionRef.current,
-            command: { type: 'canvas.apply', operations },
-          }),
-          keepalive: true,
-        }).catch(() => onProjectSnapshotConflict?.());
+        const request = fetch(
+          `/api/app/projects/${encodeURIComponent(projectId)}/commands`,
+          {
+            method: 'POST',
+            headers: buildProjectSnapshotRequestHeaders(),
+            body: JSON.stringify({
+              commandId,
+              idempotencyKey: commandId,
+              expectedRevision: lastSavedProjectSnapshotVersionRef.current,
+              command: { type: 'canvas.apply', operations },
+            }),
+            keepalive: true,
+          }
+        );
         pendingProjectSnapshotRef.current = serializedSnapshot;
+        // A page can survive this (a cancelled unload, the back/forward cache).
+        // Later saves must then start from what was written here.
+        const adopt = async () => {
+          const result = await (await request).json();
+          if (
+            result?.ok &&
+            result.revision > (lastSavedProjectSnapshotVersionRef.current ?? 0)
+          ) {
+            lastSavedProjectSnapshotVersionRef.current = result.revision;
+            lastSavedProjectSnapshotRef.current = JSON.stringify(
+              result.data.canvas
+            );
+          }
+        };
+        saveQueueRef.current = saveQueueRef.current
+          .then(adopt)
+          .catch(() => onProjectSnapshotConflict?.());
       } catch (error) {
         console.error('flush project snapshot failed:', error);
       }
     };
 
+    // A hidden tab lives on, so this is an ordinary save. Writing around the
+    // queue here would leave every later save one revision behind.
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        flushPendingSnapshot();
-      }
+      if (document.visibilityState !== 'hidden') return;
+      const serializedSnapshot = JSON.stringify(buildSnapshotRef.current());
+      if (serializedSnapshot === lastSavedProjectSnapshotRef.current) return;
+      pendingProjectSnapshotRef.current = serializedSnapshot;
+      void saveSerializedSnapshot(
+        serializedSnapshot,
+        allowEmptyProjectSnapshot
+      ).catch((error) => {
+        console.error('save hidden project snapshot failed:', error);
+      });
     };
 
     window.addEventListener('pagehide', flushPendingSnapshot);
@@ -666,6 +710,7 @@ export function useProjectSnapshotLifecycle({
     isCanvasReady,
     isHydratedFromProject,
     projectId,
+    saveSerializedSnapshot,
   ]);
   return { flush, acceptExternalSnapshot, isWorkspaceReady: isCanvasReady && isHydratedFromProject && isHydratedFromQuery };
 }
