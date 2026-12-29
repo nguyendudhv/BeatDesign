@@ -89,3 +89,27 @@ test('a prompt being written is never replaced', () => {
     'next idea'
   );
 });
+
+test('a node gets the file of the result it displays, so it can be referenced', () => {
+  const take = (id: string, assetId: string, capturedAt: string) => ({
+    ...output(id, 'monkey', capturedAt),
+    url: `/api/app/projects/p/assets/${assetId}`,
+    assetId,
+  });
+  const restoredCard = (cards: unknown[]) =>
+    createProjectSnapshotRestorePlan(documentOf(cards)).draftCards[0]!.card;
+
+  const card = restoredCard([
+    draft('monkey', { pinnedOutputId: 'output:old' }),
+    take('output:old', 'first', '2026-01-01T00:00:00.000Z'),
+    take('output:new', 'second', '2026-01-02T00:00:00.000Z'),
+  ]);
+  assert.equal(card.url, '/api/app/projects/p/assets/first');
+  assert.equal(card.assetId, 'first');
+
+  const failed = {
+    ...take('output:bad', 'bad', '2026-01-01T00:00:00.000Z'),
+    status: 'failed',
+  };
+  assert.equal(restoredCard([draft('monkey'), failed]).url, null);
+});

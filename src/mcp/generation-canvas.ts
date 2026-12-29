@@ -1,3 +1,4 @@
+import { withGenerationResult } from '@/core/beatcanvas/generation-history';
 import {
   getCanvasGenerationMode,
   type CanvasCard,
@@ -209,8 +210,23 @@ export function prepareCanvasGenerationSubmission({
     );
   }
 
+  // A node finished through MCP has its file only on the output card.
+  const referencedCards = Object.fromEntries(
+    sourceCard.referenceCardIds.flatMap((cardId) => {
+      const card = cardsById[cardId];
+      if (!card) return [];
+      return [
+        [
+          cardId,
+          card.kind === 'generation'
+            ? withGenerationResult(card, cardsById)
+            : card,
+        ],
+      ];
+    })
+  );
   const references = buildAssetFirstReferencesFromCanvasCards({
-    cards: cardsById,
+    cards: referencedCards,
     referenceCardIds: sourceCard.referenceCardIds,
   });
   const textContext = resolveCanvasTextReferences({

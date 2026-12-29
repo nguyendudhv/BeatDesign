@@ -2,6 +2,7 @@ import type {
   CanvasCard,
   CanvasCardMediaType,
   CanvasCardStatus,
+  CanvasGenerationCard,
   CanvasOutputCard,
 } from './canvas-types';
 import { isCanvasOutputCard } from './canvas-types';
@@ -109,4 +110,20 @@ export const resolveConcreteCanvasMediaCard = ({
     pinnedOutputId: card.pinnedOutputId,
   });
   return (outputId ? cards[outputId] : null) ?? (card.url ? card : null);
+};
+
+/**
+ * A node keeps its result on an output card. Runs from this browser also copy
+ * the file onto the node, but runs through MCP do not, and a reference to such
+ * a node would count as not generated yet. This fills the file in.
+ */
+export const withGenerationResult = (
+  card: CanvasGenerationCard,
+  cards: Record<string, CanvasCard | undefined>
+): CanvasGenerationCard => {
+  if (card.url) return card;
+  const result = resolveConcreteCanvasMediaCard({ cards, card });
+  return result?.url && result.type === card.type
+    ? { ...card, url: result.url, assetId: result.assetId }
+    : card;
 };

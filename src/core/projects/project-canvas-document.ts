@@ -1,3 +1,4 @@
+import { withGenerationResult } from '@/core/beatcanvas/generation-history';
 import {
   type CanvasCard,
   type CanvasTextCard,
@@ -185,11 +186,17 @@ export const createProjectSnapshotRestorePlan = (
       frame: document.frames[card.id],
     }));
 
+  const cardsById = Object.fromEntries(
+    document.cards.map((card) => [card.id, card])
+  );
   const draftCards = document.cards
     .filter(isCanvasGenerationCard)
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((card) => ({
-      card: withResultPrompt(card, document.cards),
+      card: withGenerationResult(
+        withResultPrompt(card, document.cards),
+        cardsById
+      ),
       frame: document.frames[card.id],
     }));
 
