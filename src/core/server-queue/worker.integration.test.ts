@@ -316,6 +316,29 @@ test('queued nodes are sent in order of need, within the limit, over a restart',
   assert.deepEqual(await second.list(projectId), []);
 });
 
+test('nodes on a crowded Canvas are sent and get their results', async () => {
+  const provider = createProvider();
+  const projectId = await createCanvas([
+    ...Array.from({ length: 198 }, (_, index) =>
+      node(`other-${index}`, 'image')
+    ),
+    node('v1', 'video'),
+    node('v2', 'video'),
+  ]);
+  const worker = start();
+  await worker.enqueue({ projectId, cardIds: ['v1', 'v2'] });
+  await until(worker, () => provider.submits.length === 2);
+
+  await provider.finish(0, 'succeeded');
+  await provider.finish(1, 'succeeded');
+  await until(worker, async () =>
+    (await readCards(projectId))
+      .filter((card) => card.kind === 'output')
+      .every((card) => card.status === 'succeeded')
+  );
+  assert.equal((await readCards(projectId)).length, 202);
+});
+
 test('a refusal for capacity leaves no failed card and is sent again', async () => {
   const provider = createProvider();
   console.warn = () => {};

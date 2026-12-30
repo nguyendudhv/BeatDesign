@@ -7,7 +7,9 @@ import {
 } from '@/core/organization/canvas-organization';
 
 export const MAX_PROJECT_SNAPSHOT_BYTES = 2 * 1024 * 1024;
-const MAX_PROJECT_SNAPSHOT_CARDS = 200;
+// Every generated node adds a result card, and every further take adds another,
+// so a batch needs more than twice as many cards as it has nodes.
+const MAX_PROJECT_SNAPSHOT_CARDS = 500;
 const MAX_CARD_REFERENCES = 20;
 const MAX_ID_CHARS = 200;
 const MAX_NAME_CHARS = 500;

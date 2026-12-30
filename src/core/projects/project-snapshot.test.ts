@@ -87,18 +87,26 @@ test('detects only non-empty to empty snapshot replacement as destructive', () =
   );
 });
 
+const snapshotWithCards = (count: number) => ({
+  cards: Array.from({ length: count }, (_, index) => ({
+    id: `card-${index}`,
+    kind: 'asset',
+    type: 'image',
+    name: `Card ${index}`,
+  })),
+  frames: {},
+});
+
+test('holds as many cards as a large batch with its results needs', () => {
+  assert.equal(
+    normalizeProjectSnapshotDocument(snapshotWithCards(500)).cards.length,
+    500
+  );
+});
+
 test('rejects snapshots with an excessive number of cards', () => {
   assert.throws(
-    () =>
-      normalizeProjectSnapshotDocument({
-        cards: Array.from({ length: 201 }, (_, index) => ({
-          id: `card-${index}`,
-          kind: 'asset',
-          type: 'image',
-          name: `Card ${index}`,
-        })),
-        frames: {},
-      }),
+    () => normalizeProjectSnapshotDocument(snapshotWithCards(501)),
     ProjectSnapshotValidationError
   );
 });

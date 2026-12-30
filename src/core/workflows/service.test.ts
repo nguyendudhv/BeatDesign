@@ -262,7 +262,7 @@ test('foreign target bindings and preview capacity failures leave no cards or su
     .from(projectCommandReceipt)
     .where(eq(projectCommandReceipt.commandId, commandId));
   assert.equal(receipts.length, 0);
-  const cards = Array.from({ length: 199 }, (_, index) =>
+  const cards = Array.from({ length: 499 }, (_, index) =>
     buildTextCard({ id: `existing-${index}`, name: `Synthetic ${index}` })
   );
   await saveProjectSnapshot({
@@ -279,7 +279,7 @@ test('foreign target bindings and preview capacity failures leave no cards or su
         ...command,
         bindings: {},
       }),
-    /200|at most/i
+    /at most 500 cards/i
   );
   assert.deepEqual(
     (await loadProjectWithLatestSnapshot({ projectId: data.target.id }))
