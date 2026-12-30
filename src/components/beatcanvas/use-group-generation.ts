@@ -1,5 +1,8 @@
 import type { CanvasCard } from '@/core/beatcanvas/canvas-types';
-import { createGenerationQueue } from '@/core/beatcanvas/generation-queue';
+import {
+  createGenerationQueue,
+  type QueuedGenerationState,
+} from '@/core/beatcanvas/generation-queue';
 import {
   getGenerationInputKey,
   isMediaGenerationCard,
@@ -50,22 +53,33 @@ const describeSkipped = (
     return count > 0 ? [t(`generateGroupSkip_${reason}`, { count })] : [];
   });
 
+/** The queue that goes on in the server after this Canvas is closed. */
+export type ServerGenerationQueue = {
+  /** Nodes waiting there, and what each one waits for. */
+  states: ReadonlyMap<string, QueuedGenerationState>;
+  add: (cardIds: string[], requestedCardId?: string) => Promise<string[]>;
+  /** Without ids, everything of the project that is not being sent. */
+  remove: (cardIds?: string[]) => Promise<string[]>;
+};
+
 /**
  * Generates the image and video nodes of one Canvas: a whole group after the
- * user confirms it, or one node. They all go through one queue, which keeps to
- * the provider's limit on running jobs and sends a node once the nodes it uses
- * have their results. The queue lives in this tab; a sent job is an ordinary
- * generation from then on.
+ * user confirms it, or one node. A queue keeps to the provider's limit on
+ * running jobs and sends a node once the nodes it uses have their results.
+ * With a server queue, confirmed runs go there; a single node is sent from the
+ * queue of this tab.
  */
 export function useGroupGeneration({
   canvasCardsRef,
   organization,
   blockersByCard,
   runGenerateDraft,
+  serverQueue,
 }: {
   canvasCardsRef: MutableRefObject<Record<string, CanvasCard>>;
   organization: CanvasOrganization | undefined;
   blockersByCard: Record<string, string[] | undefined>;
+  serverQueue?: ServerGenerationQueue;
   runGenerateDraft: (
     draftId: string,
     options?: {
@@ -79,8 +93,15 @@ export function useGroupGeneration({
 }) {
   const t = useTranslations('Organization');
   // A queued node outlives many renders, so it reads the newest values here.
-  const latestRef = useRef({ organization, blockersByCard, runGenerateDraft, t });
-  latestRef.current = { organization, blockersByCard, runGenerateDraft, t };
+  const values = {
+    organization,
+    blockersByCard,
+    runGenerateDraft,
+    serverQueue,
+    t,
+  };
+  const latestRef = useRef(values);
+  latestRef.current = values;
 
   const [queuedCardIds, setQueuedCardIds] = useState<ReadonlySet<string>>(
     () => new Set<string>()
@@ -153,13 +174,21 @@ export function useGroupGeneration({
     [canvasCardsRef]
   );
 
+  /** Waiting in this tab or in the server. */
+  const isAlreadyQueued = useCallback(
+    (cardId: string) =>
+      queue.has(cardId) ||
+      Boolean(latestRef.current.serverQueue?.states.has(cardId)),
+    [queue]
+  );
+
   const planGroup = useCallback(
     (groupId: string) =>
       planCards(
         latestRef.current.organization?.groups[groupId]?.memberCardIds ?? [],
-        { isQueued: queue.has }
+        { isQueued: isAlreadyQueued }
       ),
-    [planCards, queue]
+    [isAlreadyQueued, planCards]
   );
 
   const notifyNothingToGenerate = useCallback((plan: GroupGenerationPlan) => {
@@ -191,6 +220,37 @@ export function useGroupGeneration({
       });
     },
     [notifyNothingToGenerate, planGroup]
+  );
+
+  const addToServer = useCallback(
+    async (
+      server: ServerGenerationQueue,
+      ids: string[],
+      requestedCardId?: string
+    ) => {
+      // The server cannot see this tab's queue: what these nodes wait for here
+      // goes along, or they would be sent without it.
+      const cardIds = [...ids];
+      for (const cardId of cardIds) {
+        const card = canvasCardsRef.current[cardId];
+        if (!isMediaGenerationCard(card)) continue;
+        for (const referenceId of card.referenceCardIds) {
+          if (!cardIds.includes(referenceId) && queue.remove(referenceId))
+            cardIds.push(referenceId);
+        }
+      }
+      try {
+        const added = await server.add(cardIds, requestedCardId);
+        const { t } = latestRef.current;
+        toast.success(t('generationQueueOnServer', { count: added.length }));
+      } catch (error) {
+        const { t } = latestRef.current;
+        toast.error(t('generationQueueServerFailed'), {
+          description: error instanceof Error ? error.message : undefined,
+        });
+      }
+    },
+    [canvasCardsRef, queue]
   );
 
   /** Puts one node in the queue. It is sent as asked now, or not at all. */
@@ -271,7 +331,7 @@ export function useGroupGeneration({
       }
       const { t } = latestRef.current;
       const nameOf = (id: string) => canvasCardsRef.current[id]?.name || id;
-      if (queue.has(cardId)) {
+      if (isAlreadyQueued(cardId)) {
         toast(t('generationQueueAlready', { name: nameOf(cardId) }));
         return;
       }
@@ -281,7 +341,7 @@ export function useGroupGeneration({
       if (cardIds.length > 1) {
         const replan = () =>
           planCards(cardIds, {
-            isQueued: queue.has,
+            isQueued: isAlreadyQueued,
             requestedCardId: cardId,
           });
         const plan = replan();
@@ -312,10 +372,22 @@ export function useGroupGeneration({
           });
           return;
         }
+        // This tab cannot wait for what the server has not sent yet.
+        const server = latestRef.current.serverQueue;
+        if (server && cardIds.some((id) => server.states.has(id))) {
+          void addToServer(server, [cardId], cardId);
+          return;
+        }
       }
       void generateNode(cardId);
     },
-    [canvasCardsRef, generateNode, planCards, queue]
+    [
+      addToServer,
+      canvasCardsRef,
+      generateNode,
+      isAlreadyQueued,
+      planCards,
+    ]
   );
 
   const onCancel = useCallback(() => {
@@ -329,6 +401,15 @@ export function useGroupGeneration({
       runnable: GroupGenerationPlan['runnable'],
       requestedCardId?: string
     ) => {
+      const server = latestRef.current.serverQueue;
+      if (server) {
+        await addToServer(
+          server,
+          runnable.map(({ cardId }) => cardId),
+          requestedCardId
+        );
+        return;
+      }
       // Added in one go, so the queue ranks them together.
       const results = await Promise.all(
         runnable.map(({ cardId }) =>
@@ -356,7 +437,7 @@ export function useGroupGeneration({
           .join(' · '),
       });
     },
-    [enqueue]
+    [addToServer, enqueue]
   );
 
   const onConfirm = useCallback(() => {
@@ -375,9 +456,49 @@ export function useGroupGeneration({
     void submitNodes(runnable, pending.requestedCardId);
   }, [notifyNothingToGenerate, onCancel, submitNodes]);
 
+  /** Takes waiting nodes out; nothing was sent for them. */
+  const removeQueuedNodes = useCallback(
+    (cardIds: string[]) => {
+      const server = latestRef.current.serverQueue;
+      const onServer = cardIds.filter(
+        (cardId) => !queue.remove(cardId) && server?.states.has(cardId)
+      );
+      if (!server || onServer.length === 0) return;
+      void server.remove(onServer).catch((error) => {
+        toast.error(latestRef.current.t('generationQueueServerFailed'), {
+          description: error instanceof Error ? error.message : undefined,
+        });
+      });
+    },
+    [queue]
+  );
+  const removeQueued = useCallback(
+    (cardId: string) => removeQueuedNodes([cardId]),
+    [removeQueuedNodes]
+  );
+  const onStopGroup = useCallback(
+    (groupId: string) =>
+      removeQueuedNodes(
+        latestRef.current.organization?.groups[groupId]?.memberCardIds ?? []
+      ),
+    [removeQueuedNodes]
+  );
+
+  const serverStates = serverQueue?.states;
+  const allQueuedCardIds = useMemo(
+    () =>
+      serverStates?.size
+        ? new Set([...queuedCardIds, ...serverStates.keys()])
+        : queuedCardIds,
+    [queuedCardIds, serverStates]
+  );
   const groupGeneration = useMemo(
-    () => ({ queuedCardIds, onGenerateGroup }),
-    [onGenerateGroup, queuedCardIds]
+    () => ({
+      queuedCardIds: allQueuedCardIds,
+      onGenerateGroup,
+      onStopGroup,
+    }),
+    [allQueuedCardIds, onGenerateGroup, onStopGroup]
   );
   const dialogProps: GroupGenerationDialogProps = {
     ...confirmation,
@@ -388,8 +509,9 @@ export function useGroupGeneration({
   return {
     groupGeneration,
     onGenerateNode,
-    /** Takes a waiting node out of the queue; nothing was sent for it. */
-    removeQueued: queue.remove,
+    removeQueued,
+    /** Nodes that would be lost by leaving: those waiting in this tab. */
+    tabWaitingCount: queuedCardIds.size,
     dialogProps,
   };
 }

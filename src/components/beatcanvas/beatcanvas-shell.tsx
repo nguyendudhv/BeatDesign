@@ -72,6 +72,7 @@ import { useBeatCanvasGenerationRuntime } from './use-beatcanvas-generation-runt
 import { useGroupGeneration } from './use-group-generation';
 import { GenerationQueueLeaveGuard } from './generation-queue-leave-guard';
 import { GroupGenerationDialog } from './group-generation-dialog';
+import { useServerGenerationQueue } from './use-server-generation-queue';
 import { CardScheduleDialog } from './card-schedule-dialog';
 import { GenerationJobDialog } from './generation-job-dialog';
 import {
@@ -882,16 +883,22 @@ export function BeatCanvasShell({
       studioT,
     ]
   );
+  const serverQueue = useServerGenerationQueue({
+    projectId,
+    flushCanvas: () => snapshotFlushRef.current(),
+  });
   const {
     groupGeneration,
     onGenerateNode,
     removeQueued,
+    tabWaitingCount,
     dialogProps: groupGenerationDialogProps,
   } = useGroupGeneration({
     canvasCardsRef,
     organization: canvasOrganization,
     blockersByCard: generationBlockersByCard,
     runGenerateDraft,
+    serverQueue,
   });
   const frontLayerValue = useMemo<BeatCanvasFrontLayerValue>(
     () => ({
@@ -1900,7 +1907,7 @@ export function BeatCanvasShell({
           onRunAgain={onGenerateNode}
         />
         <GenerationQueueLeaveGuard
-          waitingCount={groupGeneration.queuedCardIds.size}
+          waitingCount={tabWaitingCount}
         />
         <CardScheduleDialog
           getCard={(nodeId) => canvasCardsRef.current[nodeId]}

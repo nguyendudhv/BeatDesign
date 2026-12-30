@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { getGenerationModelDescriptor } from '@/core/generation-providers';
-
-import { BEATDESIGN_MCP_TOOL_NAMES } from './tools';
 import {
   buildCanvasGenerationStatusOperations,
   prepareCanvasGenerationSubmission,
   runCanvasGenerationSubmissionOnce,
-} from './generation-canvas';
+} from '@/core/commands/canvas-generation';
+import { getGenerationModelDescriptor } from '@/core/generation-providers';
+
+import { BEATDESIGN_MCP_TOOL_NAMES } from './tools';
 
 const serverSource = readFileSync(
   new URL('./server.ts', import.meta.url),
@@ -18,6 +18,10 @@ const serverSource = readFileSync(
 const source =
   serverSource +
   readFileSync(new URL('./organization-tools.ts', import.meta.url), 'utf8');
+const submitSource = readFileSync(
+  new URL('../core/commands/canvas-generation-service.ts', import.meta.url),
+  'utf8'
+);
 
 test('MCP registers Canvas, Generation, and Editor tool groups', () => {
   for (const tool of BEATDESIGN_MCP_TOOL_NAMES) {
@@ -41,17 +45,21 @@ test('MCP writes use a fixed origin and never expose document replacement', () =
 });
 
 test('external generation requires a reviewed Canvas node before provider submission', () => {
-  assert.match(source, /submitAssetFirstGeneration/);
   assert.match(source, /sourceCardId: idSchema/);
-  assert.match(source, /prepareCanvasGenerationSubmission/);
-  assert.match(source, /const placed = await executeExternalCommand/);
-  assert.ok(
-    source.indexOf('const placed = await executeExternalCommand') <
-      source.indexOf('result = await submitAssetFirstGeneration')
+  assert.match(serverSource, /await submitCanvasGeneration\(\{/);
+  assert.match(submitSource, /prepareCanvasGenerationSubmission/);
+  const placing = submitSource.indexOf(
+    'const placed = await applyCanvasOperations'
   );
-  assert.doesNotMatch(source, /confirmedExternalGeneration/);
-  assert.doesNotMatch(source, /CONFIRMATION_REQUIRED/);
-  assert.doesNotMatch(source, /generation-confirm/);
+  const submitting = submitSource.indexOf(
+    'result = await submitAssetFirstGeneration'
+  );
+  assert.ok(placing > 0 && placing < submitting);
+  for (const text of [source, submitSource]) {
+    assert.doesNotMatch(text, /confirmedExternalGeneration/);
+    assert.doesNotMatch(text, /CONFIRMATION_REQUIRED/);
+    assert.doesNotMatch(text, /generation-confirm/);
+  }
 });
 
 const reviewedGenerationCard = {

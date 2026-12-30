@@ -26,8 +26,10 @@ const createHarness = ({
   limit,
   references = {},
   gate = createSubmitGate({ minIntervalMs: 0 }),
+  maxSending,
 }: {
   limit?: number;
+  maxSending?: number;
   references?: Record<string, string[]>;
   gate?: ReturnType<typeof createSubmitGate>;
 } = {}) => {
@@ -41,6 +43,7 @@ const createHarness = ({
   const queue = createGenerationQueue({
     limit,
     gate,
+    maxSending,
     listReferences: (cardId) =>
       (references[cardId] ?? []).map((referenceId) => ({
         cardId: referenceId,
@@ -168,6 +171,24 @@ test('one job is submitted at a time', async () => {
   harness.job('a').accept();
   await settle();
   assert.deepEqual(harness.started, ['a', 'b']);
+});
+
+test('several jobs can be submitted at once, up to the limit', async () => {
+  const harness = createHarness({
+    limit: 5,
+    maxSending: 4,
+    gate: { acquire: async () => () => {} },
+  });
+  for (const id of names(8)) void harness.add(id);
+  await settle();
+
+  // Four submits under way, none accepted yet.
+  assert.equal(harness.started.length, 4);
+
+  harness.job(harness.started[0]!).accept();
+  await settle();
+  // One more fills the limit; the accepted job still holds its slot.
+  assert.equal(harness.started.length, 5);
 });
 
 test('jobs that were not sent from the queue take slots too', async () => {

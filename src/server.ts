@@ -18,12 +18,24 @@ const resumeGenerationsOnce = createFirstRequestTask(
   }
 );
 
+// Nodes queued for generation are sent from here, with or without a browser.
+const startGenerationQueueOnce = createFirstRequestTask(
+  'starting the generation queue',
+  async () => {
+    const { getCanvasQueueWorker } = await import(
+      './core/server-queue/worker'
+    );
+    getCanvasQueueWorker();
+  }
+);
+
 // Custom server entry — wraps every request in Paraglide's middleware so
 // getLocale() resolves per-request (AsyncLocalStorage) during SSR.
 export default {
   async fetch(req: Request): Promise<Response> {
     if (!isTrustedWorkspaceHost(req)) return new Response('Untrusted workspace host.', {status:403});
     resumeGenerationsOnce();
+    startGenerationQueueOnce();
     const redirectLocation = getWwwRedirectLocation(req.url);
     if (redirectLocation) {
       return new Response(null, {

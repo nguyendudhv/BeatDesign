@@ -743,7 +743,8 @@ Gặp cùng một lỗi hai lần thì dừng và báo người dùng, không l�
 - Tích hợp Genway được viết theo tài liệu API và **chưa được kiểm chứng bằng lệnh gọi trả
   phí thật**.
 - `bdesign_editor_snapshot` không render hình.
-- Hàng đợi 20 job chạy song song chỉ có trên Canvas trong trình duyệt.
+- Hàng đợi 20 job chạy song song (**Generate all** trên Canvas) do server BeatDesign giữ và gửi,
+  kể cả khi đã đóng trình duyệt. MCP chưa có tool đưa node vào hàng đợi này:
   `bdesign_generation_submit` gửi ngay; khi Genway báo đã đủ số job đang chạy, hãy đợi một job
   xong rồi gửi lại.
 - Không có tool xóa Project, xóa Asset, hủy job, xem giá hay số dư.

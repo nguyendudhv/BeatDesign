@@ -14,7 +14,10 @@ import {
   beginGenerationActivity,
   clearGenerationActivities,
 } from './generation-activity-store';
-import { useGroupGeneration } from './use-group-generation';
+import {
+  useGroupGeneration,
+  type ServerGenerationQueue,
+} from './use-group-generation';
 
 const globals = globalThis as Record<string, unknown>;
 
@@ -81,7 +84,8 @@ const waitForNextTurn = () =>
 
 const mountGroup = async (
   cards: CanvasCard[],
-  blockersByCard: Record<string, string[]> = {}
+  blockersByCard: Record<string, string[]> = {},
+  serverQueue?: ServerGenerationQueue
 ) => {
   const canvasCardsRef = {
     current: Object.fromEntries(cards.map((card) => [card.id, card])),
@@ -140,6 +144,7 @@ const mountGroup = async (
       organization,
       blockersByCard,
       runGenerateDraft,
+      serverQueue,
     });
     return null;
   }
@@ -152,6 +157,9 @@ const mountGroup = async (
     patchCard,
     dialog: () => hook.dialogProps,
     queuedIds: () => [...hook.groupGeneration.queuedCardIds],
+    tabWaitingCount: () => hook.tabWaitingCount,
+    stopGroup: () =>
+      act(async () => hook.groupGeneration.onStopGroup('group-1')),
     clickGroup: () =>
       act(async () => hook.groupGeneration.onGenerateGroup('group-1')),
     clickNode: (cardId: string) =>
@@ -577,5 +585,88 @@ test('a node cancelled while the provider was refusing it is not sent again', as
 
   assert.deepEqual(group.queuedIds(), []);
   assert.deepEqual(group.submittedIds(), ['a']);
+  await group.unmount();
+});
+
+const fakeServerQueue = (waitingIds: string[] = []) => {
+  const added: Array<{ cardIds: string[]; requestedCardId?: string }> = [];
+  const removed: string[][] = [];
+  const queue: ServerGenerationQueue = {
+    states: new Map(waitingIds.map((id) => [id, 'slot' as const])),
+    add: async (cardIds, requestedCardId) => {
+      added.push({ cardIds, requestedCardId });
+      return cardIds;
+    },
+    remove: async (cardIds) => {
+      removed.push(cardIds ?? []);
+      return cardIds ?? [];
+    },
+  };
+  return { queue, added, removed };
+};
+
+test('a confirmed group goes to the server queue, not to this tab', async () => {
+  const server = fakeServerQueue();
+  const group = await mountGroup(
+    [createCard('a'), createCard('b', { referenceCardIds: ['a'] })],
+    {},
+    server.queue
+  );
+
+  await group.clickGroup();
+  await group.confirm();
+
+  assert.deepEqual(server.added, [
+    { cardIds: ['a', 'b'], requestedCardId: undefined },
+  ]);
+  assert.deepEqual(group.submittedIds(), []);
+  assert.equal(group.tabWaitingCount(), 0);
+  assert.equal(lastToast().title, 'Queued: 2. You can close this Canvas.');
+  await group.unmount();
+});
+
+test('nodes waiting in the server are not queued again and can be stopped', async () => {
+  const server = fakeServerQueue(['a']);
+  const group = await mountGroup(
+    [createCard('a'), createCard('b', { referenceCardIds: ['a'] })],
+    {},
+    server.queue
+  );
+
+  assert.deepEqual(group.queuedIds(), ['a']);
+  await group.clickNode('a');
+  assert.equal(lastToast().title, '“a” is already in the queue');
+  // Its input is only coming from the server, so the server waits for it.
+  await group.clickNode('b');
+  assert.deepEqual(server.added, [{ cardIds: ['b'], requestedCardId: 'b' }]);
+  assert.deepEqual(group.submittedIds(), []);
+
+  await group.stopGroup();
+  assert.deepEqual(server.removed, [['a']]);
+  await group.unmount();
+});
+
+test('what a server node waits for in this tab goes to the server with it', async () => {
+  const server = fakeServerQueue();
+  const busy = beginGenerationActivity('elsewhere');
+  const group = await mountGroup(
+    [createCard('a'), createCard('b', { referenceCardIds: ['a'] })],
+    {},
+    server.queue
+  );
+
+  // The provider has no slot, so the picture waits in this tab.
+  await group.clickNode('a');
+  await group.refuse(0);
+  assert.deepEqual(group.queuedIds(), ['a']);
+
+  await group.clickGroup();
+  await group.confirm();
+
+  assert.deepEqual(server.added, [
+    { cardIds: ['b', 'a'], requestedCardId: undefined },
+  ]);
+  assert.equal(group.tabWaitingCount(), 0);
+  busy.end();
   await group.unmount();
 });

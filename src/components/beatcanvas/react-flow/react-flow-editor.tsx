@@ -91,6 +91,7 @@ interface BeatCanvasReactFlowEditorProps {
   groupGeneration?: {
     queuedCardIds: ReadonlySet<string>;
     onGenerateGroup: (groupId: string) => void;
+    onStopGroup?: (groupId: string) => void;
   };
   getCanvasDocument?: () => ProjectSnapshotDocument;
   onOrganizationChange?: (
@@ -179,6 +180,15 @@ function OrganizationGroupNode(props: NodeProps<BeatCanvasFlowNode>) {
                 {t(`layout_${mode}`)}
               </button>
             ))}
+            {meta.onStopQueue ? (
+              <button
+                type="button"
+                className="min-h-11 flex-1 rounded border border-white/10 px-1 text-xs hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--beat-graph)]"
+                onClick={() => (meta.onStopQueue as () => void)()}
+              >
+                {t('generateGroupStop')}
+              </button>
+            ) : null}
             {meta.onGenerate ? (
               <button
                 type="button"
@@ -1295,6 +1305,13 @@ function BeatCanvasReactFlowCanvas({
               onGenerate:
                 groupGeneration && canGenerate
                   ? () => groupGeneration.onGenerateGroup(node.id)
+                  : undefined,
+              onStopQueue:
+                groupGeneration?.onStopGroup &&
+                group.memberCardIds.some((cardId) =>
+                  groupGeneration.queuedCardIds.has(cardId)
+                )
+                  ? () => groupGeneration.onStopGroup?.(node.id)
                   : undefined,
               onLayout: (mode: 'tidy' | 'row' | 'column' | 'fit') => {
                 onHistoryCheckpoint?.();

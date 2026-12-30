@@ -39,13 +39,18 @@ UI precheck and submission accept the asset-first generation contract. Studio, C
 
 Genway owns account-level limits, balance and billing. The server adds no generation limit of its own: it submits each confirmed request and surfaces Genway's error when the account has no capacity or credits left.
 
-Canvas paces what it sends itself, because a group can hold far more nodes than the account can run at once. One queue per open Canvas covers **Generate all** and single nodes:
+BeatDesign paces what it sends itself, because a group can hold far more nodes than the account can run at once.
 
-- At most 20 image and video jobs run at a time (`MAX_PARALLEL_GENERATIONS` in `src/core/beatcanvas/generation-queue.ts`), counting every job the Canvas knows is running. The next node is sent as soon as one ends.
+- **Generate all**, and a chain of nodes asked for from its last node, go to the server queue. It is stored in SQLite and sent by the local BeatDesign server, so closing or reloading the browser does not stop it. The computer and the server have to keep running. After a server restart the queue goes on from the first request to the workspace.
+- A single node with nothing to send before it is sent by the open Canvas.
+
+- At most 20 image and video jobs run at a time (`MAX_PARALLEL_GENERATIONS` in `src/core/beatcanvas/generation-queue.ts`). The server counts every running job in its database; a Canvas counts the jobs it shows as running. The next node is sent as soon as one ends.
 - A node whose referenced nodes are waiting or running is queued and sent when their results arrive. The nodes that others wait for go first, then videos before pictures.
-- When Genway answers that its own limit is reached (`too_many_in_flight`, `too_many_jobs`), the node goes back in line and is tried again after a running job ends, or after 15, 30, then 60 seconds. This also covers jobs the Canvas cannot see: other Projects, Studio, MCP and the Editor, none of which wait in this queue. The refused attempt stays in the generation history as failed.
-- A queued node can be taken out before it is sent. It is also dropped if the user edits it, or if a node it uses ends without a result.
-- The queue lives in the browser tab. Leaving Canvas, reloading or closing the tab discards the nodes not yet sent, after a warning; jobs already sent continue and are recovered as usual.
+- When Genway answers that its own limit is reached (`too_many_in_flight`, `too_many_jobs`), the node goes back in line and is tried again after a running job ends, or after 15, 30, then 60 seconds. This also covers jobs a queue does not count, and jobs started outside this workspace. The refused attempt stays in the generation history as failed.
+- A waiting node can be taken out before it is sent (**Remove from queue**, or **Stop queue** on its group). It is also not sent if the user edits it, or if a node it uses ends without a result; a node from the server queue then says so on its card.
+- The server queue marks a node before sending it. If the server stops in between, it looks for the job in the generation history, which records every job before Genway is called. With no record the node was not sent, and is sent after five minutes. With a record it is never sent again: the job is linked to its card, or the card says that the job may exist.
+- A job sent by an open Canvas is written to it by that Canvas. When a queued node waits for one and no page has asked about it for 90 seconds, the server writes it.
+- Single nodes held back by the limit wait in the browser tab. Leaving Canvas, reloading or closing the tab discards them, after a warning; jobs already sent continue and are recovered as usual.
 
 ## Models
 

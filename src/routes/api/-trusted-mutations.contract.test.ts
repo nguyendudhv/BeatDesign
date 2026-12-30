@@ -8,6 +8,7 @@ const mutationRoutes = [
   './app/projects/$projectId/snapshot.ts',
   './app/projects/$projectId/commands.ts',
   './app/projects/$projectId/timeline.ts',
+  './app/projects/$projectId/generation-queue.ts',
   './effects/precheck.ts',
   './effects/generate.ts',
 ];

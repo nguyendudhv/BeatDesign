@@ -138,3 +138,51 @@ test('a job the provider had no slot for leaves the node ready, without an error
   assert.equal(await run(() => false), false);
   assert.equal(errors.length, 2);
 });
+
+test('a precheck without a free upload authorization is tried again later', async () => {
+  let card = {
+    ...buildTextCard({ id: 'source', name: 'Synthetic draft' }),
+    kind: 'generation',
+    type: 'image',
+    prompt: 'A still',
+    modelId: 'model',
+  } as CanvasDraftCard;
+  const removed: string[] = [];
+  const completed = await runDraftGeneration({
+    draftId: card.id,
+    getCurrentCard: () => card,
+    buildEffectInput: async () =>
+      ({
+        modelId: 'model',
+        model: { id: 'model', name: 'Synthetic model' },
+        input: { prompt: card.prompt },
+      }) as never,
+    updateDraftCard: (_, patch) => {
+      card = { ...card, ...patch };
+    },
+    createGenerationOutput: () => 'output',
+    updateGenerationOutput: () => {},
+    completeGenerationOutput: () => null,
+    setStatusMessage: () => {},
+    setErrorMessage: () => {},
+    getStatusLabel: (value) => value,
+    translate: (value) => value,
+    notifySuccess: () => {},
+    notifyError: () => assert.fail('a queued node does not report this'),
+    precheckEffectImpl: async () =>
+      ({
+        ok: false,
+        status: 429,
+        data: { refusal: 'at_capacity', error: 'Too many authorizations.' },
+      }) as never,
+    generateEffectImpl: async () => assert.fail('nothing may be sent'),
+    pollEffectUntilCompleteImpl: async () => null,
+    onAtCapacity: (outputCardId) => {
+      removed.push(outputCardId);
+    },
+  });
+
+  assert.equal(completed, false);
+  assert.deepEqual(removed, ['output']);
+  assert.equal(card.status, 'idle');
+});

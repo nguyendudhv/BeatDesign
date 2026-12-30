@@ -18,7 +18,7 @@ import { createProjectSnapshotRestorePlan } from '@/core/projects/project-canvas
 import { buildProjectSnapshotDocument } from '@/core/projects/project-canvas-document';
 import { buildCanvasOperations } from '@/core/commands/canvas-diff';
 import { mergeProjectSnapshotsAfterConflict } from '@/components/beatcanvas/use-project-snapshot-lifecycle';
-import { prepareCanvasGenerationSubmission } from '@/mcp/generation-canvas';
+import { prepareCanvasGenerationSubmission } from '@/core/commands/canvas-generation';
 import { getGenerationModelDescriptor } from '@/core/generation-providers';
 import type { CanvasGenerationCard } from './canvas-types';
 

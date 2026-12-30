@@ -8,6 +8,7 @@ import {
   type AnySQLiteColumn,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -395,3 +396,32 @@ export type Generation = typeof generationHistory.$inferSelect;
 export type NewGeneration = typeof generationHistory.$inferInsert;
 export type GenerationUploadIntent = typeof generationUploadIntent.$inferSelect;
 export type GenerationIntentUpload = typeof generationIntentUpload.$inferSelect;
+
+/**
+ * Canvas nodes the server still has to send. A node leaves the table once the
+ * provider has its job, or once it will not be sent.
+ */
+export const generationQueue = sqliteTable(
+  'generation_queue',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    cardId: text('card_id').notNull(),
+    /** What was asked for; a node edited since is not sent. */
+    inputKey: text('input_key').notNull(),
+    /** Asked for by name: an earlier result does not skip it. */
+    isRequested: integer('is_requested', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    position: integer('position').notNull(),
+    /** Set while the node is being sent, so it is never sent twice. */
+    commandId: text('command_id'),
+    /** When that send began; a job recorded since then belongs to it. */
+    sentAt: integer('sent_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sqliteNowMs),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.cardId] })]
+);

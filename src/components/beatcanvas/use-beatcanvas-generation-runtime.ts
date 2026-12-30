@@ -16,6 +16,7 @@ import {
   isCanvasOutputCard,
 } from '@/core/beatcanvas/canvas-types';
 import { resolveOutputMedia } from '@/core/effects/output-media';
+import { isServerQueueRun } from '@/core/server-queue/run-id';
 import { parseLocalProjectAssetUrl } from '@/core/projects/local-project-asset-url';
 import {
   type GenerationStatusListener,
@@ -563,6 +564,14 @@ export function useBeatCanvasGenerationRuntime({
           // Not sent yet, or its id is on the way: `canSubmit` or
           // `onSubmitted` of that run finishes the cancel.
           if (isFollowed && !card.sourceGenerationId) continue;
+          // The server is sending it; closing it now would hide a paid job.
+          if (
+            !card.sourceGenerationId &&
+            isServerQueueRun(card.generationRunId)
+          ) {
+            toast(studioT('messages.generationBeingSent'));
+            continue;
+          }
           const wmTaskId = await resolveJobId(card);
           if (!wmTaskId) {
             closeAttempt(card.id, studioT('messages.generationCancelledNoJob'));
@@ -645,6 +654,8 @@ export function useBeatCanvasGenerationRuntime({
       }
       const isFailed = card.status === 'failed';
       if (!isFailed && !isRunningStatus(card.status)) continue;
+      // The server follows its own queue jobs and is the one writer of them.
+      if (!isFailed && isServerQueueRun(card.generationRunId)) continue;
       const draftCard = canvasCardsRef.current[card.sourceConfigCardId];
       if (!isCanvasDraftCard(draftCard)) continue;
 

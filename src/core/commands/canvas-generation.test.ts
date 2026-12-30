@@ -4,7 +4,7 @@ import test from 'node:test';
 import type { CanvasCard } from '@/core/beatcanvas/canvas-types';
 import { buildTextCard } from '@/core/beatcanvas/text-nodes';
 import { getGenerationModelDescriptor } from '@/core/generation-providers';
-import { prepareCanvasGenerationSubmission } from './generation-canvas';
+import { prepareCanvasGenerationSubmission } from './canvas-generation';
 
 const video = (id: string, patch: object = {}) =>
   ({

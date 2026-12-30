@@ -32,6 +32,7 @@ type BaseEffectPayload = {
 export type PrecheckResponse = {
   error?: string;
   uploadIntentToken?: string;
+  refusal?: 'at_capacity';
 };
 
 type GenerateResponse = {

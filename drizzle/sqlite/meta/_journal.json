@@ -36,6 +36,13 @@
       "when": 1792608545998,
       "tag": "0004_majestic_thing",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798604428232,
+      "tag": "0005_generation_queue",
+      "breakpoints": true
     }
   ]
 }

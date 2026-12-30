@@ -56,6 +56,8 @@ export const countGenerationActivities = () => activities.size;
 
 /** Cards that wait in this tab's queue, and what each one waits for. */
 let queued: ReadonlyMap<string, QueuedGenerationState> = new Map();
+/** The same for the server's queue, as last heard from it. */
+let serverQueued: ReadonlyMap<string, QueuedGenerationState> = new Map();
 
 export function setQueuedGenerations(
   next: ReadonlyMap<string, QueuedGenerationState>
@@ -64,16 +66,25 @@ export function setQueuedGenerations(
   notify();
 }
 
-export const getQueuedGeneration = (cardId: string) =>
-  queued.get(cardId) ?? null;
+export function setServerQueuedGenerations(
+  next: ReadonlyMap<string, QueuedGenerationState>
+) {
+  serverQueued = next;
+  notify();
+}
 
+export const getQueuedGeneration = (cardId: string) =>
+  queued.get(cardId) ?? serverQueued.get(cardId) ?? null;
+
+/** Nodes waiting in this tab, which has to stay awake to send them. */
 export const hasQueuedGenerations = () => queued.size > 0;
 
 export function clearGenerationActivities() {
-  if (activities.size === 0 && queued.size === 0) return;
+  if (!activities.size && !queued.size && !serverQueued.size) return;
   activities.clear();
   owners.clear();
   queued = new Map();
+  serverQueued = new Map();
   notify();
 }
 

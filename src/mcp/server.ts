@@ -13,7 +13,6 @@ import * as z from 'zod/v4';
 
 import {
   beatDesignCommandSchema,
-  canvasCardSchema,
   canvasOperationSchema,
   editorOperationSchema,
 } from '@/core/commands/schema';
@@ -21,7 +20,6 @@ import { persistExternalCommandWithConflictRetry } from '@/core/commands/conflic
 import { continueFromTailFrame } from '@/core/projects/continue-from-tail-frame';
 import { extractProjectVideoFrame } from '@/core/projects/extract-project-video-frame';
 import { importLocalProjectAsset } from '@/core/projects/import-local-asset';
-import { parseLocalProjectAssetUrl } from '@/core/projects/local-project-asset-url';
 import { createCommandId } from '@/core/commands/contracts';
 import { getProjectSettings } from '@/core/projects/project-settings';
 import { projectSettingsPatchSchema } from '@/core/projects/project-settings-contract';
@@ -38,16 +36,12 @@ import {
 } from '@/core/editor/render-project-timeline';
 import { loadProjectTimeline } from '@/core/editor/timeline-state';
 import { syncGeneration } from '@/core/effects/generation-sync';
-import { resolveOutputMedia } from '@/core/effects/output-media';
 import { listProjectGenerations } from '@/core/effects/project-generations';
 import { getGenerationById } from '@/core/effects/record-generation';
-import { resolveVideoAnalysisText } from '@/core/effects/video-analysis';
 import { getCanonicalWorkspaceModelId } from '@/core/effects/workspace-models';
 import {
   getGenerationModelDescriptor,
   listGenerationModelDescriptors,
-  preflightAssetFirstGeneration,
-  submitAssetFirstGeneration,
 } from '@/core/generation-providers';
 import { readGenerationModules } from '@/core/generation-providers/generation-modules-store';
 import {
@@ -74,10 +68,13 @@ import {
 } from './workspace-handoff';
 import {
   assertGenerationIsOffered,
-  buildCanvasGenerationStatusOperations,
-  prepareCanvasGenerationSubmission,
   runCanvasGenerationSubmissionOnce,
-} from './generation-canvas';
+} from '@/core/commands/canvas-generation';
+import {
+  persistCanvasGenerationStatus,
+  submitCanvasGeneration,
+  toCommandCanvasCards,
+} from '@/core/commands/canvas-generation-service';
 import { BEATDESIGN_MCP_TOOL_NAMES } from './tools';
 
 import { version as VERSION } from '../../package.json';
@@ -110,11 +107,6 @@ const formatSkillResource = (skill: BeatDesignSkill) =>
     skill.instructions,
   ].join('\n');
 
-const toCommandCanvasCards = (cards: unknown[]) =>
-  cards.flatMap((card) => {
-    const parsed = canvasCardSchema.safeParse(card);
-    return parsed.success ? [parsed.data] : [];
-  });
 const commandMetadataSchema = z.object({
   expectedRevision: z.number().int().min(0).nullable().optional(),
   commandId: idSchema.optional(),
@@ -430,72 +422,9 @@ export function createBeatDesignMcpServer() {
       time: options.time,
     });
 
-  const persistGenerationCanvasStatus = async ({
-    projectId,
-    generationId,
-    status,
-    output,
-    error,
-    commandKey,
-    sourceCardId,
-    outputCardId,
-  }: {
-    projectId: string;
-    generationId: string | null;
-    status: 'pending' | 'processing' | 'succeeded' | 'failed';
-    output?: unknown;
-    error?: string | null;
-    commandKey: string;
-    sourceCardId?: string;
-    outputCardId?: string;
-  }) => {
-    const latest = await loadProjectWithLatestSnapshot({ projectId });
-    if (!latest) return null;
-    const cards = toCommandCanvasCards(latest.snapshot.cards);
-    const outputCard = cards.find(
-      (card) =>
-        card.kind === 'output' &&
-        (outputCardId
-          ? card.id === outputCardId
-          : generationId
-            ? card.sourceGenerationId === generationId
-            : false)
-    );
-    const sourceCard = cards.find(
-      (card) =>
-        card.kind === 'generation' &&
-        card.id === (sourceCardId ?? outputCard?.sourceConfigCardId)
-    );
-    if (
-      !sourceCard ||
-      sourceCard.kind !== 'generation' ||
-      !outputCard ||
-      outputCard.kind !== 'output'
-    ) return null;
-    const media = resolveOutputMedia(output);
-    const applied = await executeExternalCommand({
-      projectId,
-      commandId: commandKey,
-      idempotencyKey: commandKey,
-      expectedRevision: latest.snapshotVersion,
-      command: {
-        type: 'canvas.apply',
-        operations: buildCanvasGenerationStatusOperations({
-          sourceCard,
-          outputCard,
-          generationId,
-          status,
-          resultUrl: media.resultUrl,
-          resultText: resolveVideoAnalysisText(output),
-          resultAssetId:
-            parseLocalProjectAssetUrl(media.resultUrl)?.assetId ?? null,
-          error,
-        }),
-      },
-    });
-    if (!applied.ok) throw new Error(applied.message);
-    return applied;
-  };
+  const persistGenerationCanvasStatus = (
+    input: Omit<Parameters<typeof persistCanvasGenerationStatus>[0], 'origin'>
+  ) => persistCanvasGenerationStatus({ ...input, origin: 'mcp' });
 
   server.registerTool(
     'bdesign_skill_list',
@@ -1000,18 +929,13 @@ export function createBeatDesignMcpServer() {
       return runCanvasGenerationSubmissionOnce({
         key: `${project.id}:${stableRequestKey}`,
         submit: async () => {
-          const state = await loadProjectWithLatestSnapshot({
+          const submission = await submitCanvasGeneration({
             projectId: project.id,
-          });
-          if (!state) throw new Error('Project not found.');
-          const descriptor = getGenerationModelDescriptor(
-            getCanonicalWorkspaceModelId(input.modelId)
-          );
-          if (!descriptor) throw new Error('Generation model not found.');
-          const outputCardId = `output:${commandId}`;
-          const plan = prepareCanvasGenerationSubmission({
-            cards: toCommandCanvasCards(state.snapshot.cards),
-            sourceCardId: input.sourceCardId,
+            cardId: input.sourceCardId,
+            commandId,
+            requestKey: stableRequestKey,
+            origin: 'mcp',
+            expectedRevision: input.expectedRevision,
             submitted: {
               mode: input.mode,
               modelId: input.modelId,
@@ -1019,78 +943,16 @@ export function createBeatDesignMcpServer() {
               references: input.references,
               parameters: input.parameters,
             },
-            descriptor,
-            outputCardId,
-            generationRunId: `run:${commandId}`,
-            capturedAt: new Date().toISOString(),
           });
-          const generation = { ...plan.request, projectId: project.id };
-          // Refuse before placing anything, so a request that cannot be sent
-          // leaves no failed output card behind.
-          await preflightAssetFirstGeneration(generation);
-          const placed = await executeExternalCommand({
-            projectId: project.id,
-            commandId: `${commandId}:place`,
-            idempotencyKey: `${stableRequestKey}:place`,
-            expectedRevision: input.expectedRevision ?? state.snapshotVersion,
-            command: { type: 'canvas.apply', operations: plan.operations },
-          });
-          if (!placed.ok) throw new Error(placed.message);
-
-          let result: Awaited<ReturnType<typeof submitAssetFirstGeneration>>;
-          try {
-            result = await submitAssetFirstGeneration({
-              origin: 'mcp',
-              generation,
-            });
-          } catch (error) {
-            await persistGenerationCanvasStatus({
-              projectId: project.id,
-              generationId: null,
-              status: 'failed',
-              error:
-                error instanceof Error
-                  ? error.message
-                  : 'Generation submission failed.',
-              commandKey: `${stableRequestKey}:status:failed`,
-              sourceCardId: input.sourceCardId,
-              outputCardId,
-            }).catch(() => undefined);
-            throw error;
-          }
-          const generationId =
-            typeof result.body.wmTaskId === 'string'
-              ? result.body.wmTaskId
-              : null;
-          const status =
-            result.status >= 400
-              ? 'failed'
-              : result.body.status === 'succeeded'
-                ? 'succeeded'
-                : result.body.status === 'failed'
-                  ? 'failed'
-                  : result.body.status === 'pending'
-                    ? 'pending'
-                    : 'processing';
-          await persistGenerationCanvasStatus({
-            projectId: project.id,
-            generationId,
-            status,
-            output: result.body.output,
-            error:
-              typeof result.body.error === 'string' ? result.body.error : null,
-            commandKey: `${stableRequestKey}:status:${status}`,
-            sourceCardId: input.sourceCardId,
-            outputCardId,
-          });
+          const { result } = submission;
           if (result.status >= 400) {
             throw new BeatDesignMcpToolError(result.status, result.body);
           }
           return {
             ...result.body,
             sourceCardId: input.sourceCardId,
-            outputCardId,
-            canvasRevision: placed.revision,
+            outputCardId: submission.outputCardId,
+            canvasRevision: submission.canvasRevision,
           };
         },
       });

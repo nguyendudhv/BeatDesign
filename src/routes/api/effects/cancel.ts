@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { cancelGenerationJob } from '@/core/effects/canvas-job-control';
+import { noteGenerationRead } from '@/core/effects/generation-reads';
 import {
   MAX_WORKSPACE_JSON_REQUEST_BYTES,
   readRequestJsonWithLimit,
@@ -23,6 +24,8 @@ async function POST({ request }: { request: Request }) {
         { status: 400 }
       );
     }
+    // The page writes the card of a job it cancels.
+    noteGenerationRead(wmTaskId);
     const result = await cancelGenerationJob({ projectId, wmTaskId });
     if (!result.ok) {
       return Response.json({ error: result.error }, { status: result.httpStatus });

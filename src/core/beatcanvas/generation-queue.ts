@@ -67,8 +67,9 @@ const isSameStates = (
 /**
  * The nodes of one Canvas that are waiting to be sent. A node is sent as soon as
  * the nodes it uses have their results and fewer than `limit` jobs are running,
- * one submit at a time. It lives in this tab only; a sent job is an ordinary
- * generation from then on.
+ * with at most `maxSending` submits under way. A sent job is an ordinary
+ * generation from then on. The Canvas tab runs one for single nodes, and the
+ * server runs one for group and chain runs.
  */
 export function createGenerationQueue({
   listReferences,
@@ -76,6 +77,7 @@ export function createGenerationQueue({
   countRunning,
   onChange,
   limit = MAX_PARALLEL_GENERATIONS,
+  maxSending = 1,
   gate = createSubmitGate(),
   setTimer = (callback, ms) => {
     const timer = setTimeout(callback, ms);
@@ -91,6 +93,7 @@ export function createGenerationQueue({
   /** Receives the nodes that are not sent yet. */
   onChange?: (waiting: ReadonlyMap<string, QueuedGenerationState>) => void;
   limit?: number;
+  maxSending?: number;
   gate?: ReturnType<typeof createSubmitGate>;
   setTimer?: (callback: () => void, ms: number) => () => void;
 }) {
@@ -98,7 +101,7 @@ export function createGenerationQueue({
   const entries = new Map<string, Entry>();
   let published: ReadonlyMap<string, QueuedGenerationState> = new Map();
   let lastOrder = 0;
-  let isSubmitting = false;
+  let sending = 0;
   let isStopped = false;
   let isScheduled = false;
   let refusals = 0;
@@ -121,13 +124,15 @@ export function createGenerationQueue({
   };
 
   /**
-   * A started job keeps its slot until it is settled, even while this tab does
-   * not follow it for a moment.
+   * A picked job keeps its slot until it is settled, even while it is not
+   * followed for a moment. `except` is the one asking for a slot.
    */
-  const countOccupied = () => {
+  const countOccupied = (except?: Entry) => {
     let unfollowed = 0;
-    for (const { cardId, isStarted } of entries.values()) {
-      if (isStarted && !isRunning(cardId)) unfollowed += 1;
+    for (const entry of entries.values()) {
+      if (entry !== except && entry.isActive && !isRunning(entry.cardId)) {
+        unfollowed += 1;
+      }
     }
     return countRunning() + unfollowed;
   };
@@ -244,8 +249,17 @@ export function createGenerationQueue({
 
     // A job that ended since the refusal left a slot behind.
     if (pause && countOccupied() < pause.running) endPause();
-    if (!isSubmitting && !pause && ready.length && countOccupied() < limit) {
-      void run(pickNext(ready));
+    let candidates = ready;
+    while (
+      sending < maxSending &&
+      !pause &&
+      candidates.length &&
+      countOccupied() < limit
+    ) {
+      const next = pickNext(candidates);
+      candidates = candidates.filter((entry) => entry !== next);
+      // Takes its slot before the first await.
+      void run(next);
     }
     publish(states);
   };
@@ -262,14 +276,14 @@ export function createGenerationQueue({
 
   const run = async (entry: Entry) => {
     entry.isActive = true;
-    isSubmitting = true;
+    sending += 1;
     let release = () => {};
     let isHoldingTurn = true;
     const endSubmit = () => {
       if (!isHoldingTurn) return;
       isHoldingTurn = false;
       release();
-      isSubmitting = false;
+      sending -= 1;
       poke();
     };
 
@@ -282,7 +296,7 @@ export function createGenerationQueue({
         return;
       }
       // Other jobs may have started while it waited for its turn.
-      if (countOccupied() >= limit) {
+      if (countOccupied(entry) >= limit) {
         entry.isActive = false;
         return;
       }

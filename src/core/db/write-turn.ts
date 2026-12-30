@@ -11,27 +11,38 @@ import type { createClient } from '@libsql/client';
 /** Longer than any transaction should take; after it the write tries anyway. */
 const MAX_WAIT_MS = 10_000;
 
-const insideTransaction = new AsyncLocalStorage<true>();
-let openTransaction: Promise<void> | null = null;
+// Shared through the global object: after a reload in development, work begun
+// by the earlier copy of this module is still writing.
+const turn = ((
+  globalThis as typeof globalThis & {
+    __beatdesignWriteTurn?: {
+      inside: AsyncLocalStorage<true>;
+      open: Promise<void> | null;
+    };
+  }
+).__beatdesignWriteTurn ??= {
+  inside: new AsyncLocalStorage<true>(),
+  open: null,
+});
 
 /** Runs a write transaction. The caller lets only one run at a time. */
 export async function holdWriteTurn<T>(run: () => Promise<T>): Promise<T> {
   let release!: () => void;
-  openTransaction = new Promise<void>((resolve) => {
+  turn.open = new Promise<void>((resolve) => {
     release = resolve;
   });
   try {
-    return await insideTransaction.run(true, run);
+    return await turn.inside.run(true, run);
   } finally {
-    openTransaction = null;
+    turn.open = null;
     release();
   }
 }
 
-const waitAtMost = (turn: Promise<void>, ms: number) =>
+const waitAtMost = (open: Promise<void>, ms: number) =>
   new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
-    void turn.then(() => {
+    void open.then(() => {
       clearTimeout(timer);
       resolve();
     });
@@ -51,14 +62,13 @@ type Client = ReturnType<typeof createClient>;
 export function waitForTransactions(client: Client): Client {
   const wait = async () => {
     const deadline = Date.now() + MAX_WAIT_MS;
-    while (openTransaction && Date.now() < deadline) {
-      await waitAtMost(openTransaction, deadline - Date.now());
+    while (turn.open && Date.now() < deadline) {
+      await waitAtMost(turn.open, deadline - Date.now());
     }
   };
   // Without a transaction to wait for, the statement runs at once, so nothing
   // can begin between the check and the write.
-  const mustWait = () =>
-    openTransaction !== null && !insideTransaction.getStore();
+  const mustWait = () => turn.open !== null && !turn.inside.getStore();
 
   const execute = client.execute.bind(client) as (
     ...args: unknown[]

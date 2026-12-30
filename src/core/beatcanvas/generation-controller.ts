@@ -627,6 +627,15 @@ export const runDraftGeneration = async ({
       projectId,
     });
     if (!precheckResponse.ok) {
+      // Nothing was sent; a queued node tries again, as for a full account.
+      if (
+        precheckResponse.data.refusal === 'at_capacity' &&
+        onAtCapacity &&
+        onAtCapacity(outputCardId) !== false
+      ) {
+        updateDraftCard(draftId, { status: 'idle', error: null });
+        return false;
+      }
       throw new GenerationFailure(
         'precheck',
         precheckResponse.data.error ||
